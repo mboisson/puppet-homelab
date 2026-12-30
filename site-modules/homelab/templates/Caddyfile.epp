@@ -6,6 +6,7 @@
   String[1]                         $tls_key_path,
   String[1]                         $local_scheme,
   String[1]                         $lan_cidr,
+  Array[String[1]]                  $trusted_vpn_cidrs,
   Hash[String[1], Array[String[1]]] $local_vhost_extra_allowed_cidrs,
   Array[String[1]]                  $trusted_proxies,
   Hash[String[1], Hash]      $vhosts,
@@ -138,14 +139,14 @@ http://<%= $portal_public_host %>:<%= $http_port %> {
 <% } -%>
 <% if $local_access { -%>
 <%   $local_bind_port = $local_tls_active ? { true => $https_port, default => $http_port } -%>
-<%   $base_lan_ips    = "127.0.0.1/8 ::1 ${lan_cidr}" -%>
+<%   $base_lan_list   = unique(['127.0.0.1/8', '::1', $lan_cidr] + $trusted_vpn_cidrs) -%>
 <%   $vhosts.each |$hostname, $cfg| { -%>
 <%     if $cfg['local_host'] { -%>
 <%       $lh          = $cfg['local_host'] -%>
 <%       $cfg_cidrs   = $cfg['local_extra_allowed_cidrs'] ? { undef => [], default => $cfg['local_extra_allowed_cidrs'] } -%>
 <%       $map_cidrs   = $local_vhost_extra_allowed_cidrs[$lh] ? { undef => [], default => $local_vhost_extra_allowed_cidrs[$lh] } -%>
 <%       $extra_cidrs = unique($cfg_cidrs + $map_cidrs) -%>
-<%       $allow_ips   = $extra_cidrs.reduce($base_lan_ips) |$m, $c| { "${m} ${c}" } -%>
+<%       $allow_ips   = unique($base_lan_list + $extra_cidrs).join(' ') -%>
 
 <%= $local_scheme %>://<%= $lh %>.<%= $local_domain %>:<%= $local_bind_port %> {
 <%       if $local_tls_active { -%>
@@ -189,7 +190,7 @@ http://<%= $lh %>.<%= $local_domain %>:<%= $http_port %> {
 <%   } -%>
 <%   if $portal_enabled { -%>
 <%     $portal_extra = $local_vhost_extra_allowed_cidrs[$portal_host] ? { undef => [], default => $local_vhost_extra_allowed_cidrs[$portal_host] } -%>
-<%     $portal_ips   = $portal_extra.reduce($base_lan_ips) |$m, $c| { "${m} ${c}" } -%>
+<%     $portal_ips   = unique($base_lan_list + $portal_extra).join(' ') -%>
 
 <%= $local_scheme %>://<%= $portal_host %>.<%= $local_domain %>:<%= $local_bind_port %> {
 <%     if $local_tls_active { -%>
@@ -233,7 +234,7 @@ http://<%= $portal_host %>.<%= $local_domain %>:<%= $http_port %> {
 <%   } -%>
 <%   if $am_enabled { -%>
 <%     $am_extra = $local_vhost_extra_allowed_cidrs[$am_host] ? { undef => [], default => $local_vhost_extra_allowed_cidrs[$am_host] } -%>
-<%     $am_ips   = $am_extra.reduce($base_lan_ips) |$m, $c| { "${m} ${c}" } -%>
+<%     $am_ips   = unique($base_lan_list + $am_extra).join(' ') -%>
 
 <%= $local_scheme %>://<%= $am_host %>.<%= $local_domain %>:<%= $local_bind_port %> {
 <%     if $local_tls_active { -%>
@@ -258,7 +259,7 @@ http://<%= $am_host %>.<%= $local_domain %>:<%= $http_port %> {
 <%     $cfg_cidrs   = $cfg['local_extra_allowed_cidrs'] ? { undef => [], default => $cfg['local_extra_allowed_cidrs'] } -%>
 <%     $map_cidrs   = $local_vhost_extra_allowed_cidrs[$local_host] ? { undef => [], default => $local_vhost_extra_allowed_cidrs[$local_host] } -%>
 <%     $extra_cidrs = unique($cfg_cidrs + $map_cidrs) -%>
-<%     $allow_ips   = $extra_cidrs.reduce($base_lan_ips) |$m, $c| { "${m} ${c}" } -%>
+<%     $allow_ips   = unique($base_lan_list + $extra_cidrs).join(' ') -%>
 
 <%= $local_scheme %>://<%= $local_host %>.<%= $local_domain %>:<%= $local_bind_port %> {
 <%     if $local_tls_active { -%>

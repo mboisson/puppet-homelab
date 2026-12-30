@@ -581,6 +581,41 @@ class TestUpdateCheckAndSmokeTest(unittest.TestCase):
         self.assertEqual(run_with_iptables(good_iptables)["DOCKER-USER chain enforced"], "PASS")
         self.assertEqual(run_with_iptables(bad_iptables)["DOCKER-USER chain enforced"], "FAIL")
 
+        # When trusted_vpn_cidrs is configured, DOCKER-USER must allow both LAN and VPN CIDRs.
+        vpn_cfg = {
+            "firewall": {
+                "manage_firewall": True,
+                "lan_cidr": "192.0.2.0/24",
+                "trusted_vpn_cidrs": ["198.51.100.0/24"],
+            }
+        }
+        good_vpn_iptables = good_iptables.replace(
+            "-A DOCKER-USER -s 192.0.2.0/24 -j RETURN",
+            "-A DOCKER-USER -s 192.0.2.0/24 -j RETURN\n-A DOCKER-USER -s 198.51.100.0/24 -j RETURN",
+        )
+        runner_missing = self.smoke.SmokeRunner(use_color=False, json_mode=True, skip_external=True)
+        with mock.patch.object(
+            self.smoke,
+            "run_cmd",
+            side_effect=[(0, "Status: active", ""), (0, good_iptables, "")],
+        ):
+            self.smoke.check_firewall(runner_missing, vpn_cfg)
+        self.assertEqual(
+            {r["name"]: r["status"] for r in runner_missing.results}["DOCKER-USER chain enforced"],
+            "FAIL",
+        )
+        runner_ok = self.smoke.SmokeRunner(use_color=False, json_mode=True, skip_external=True)
+        with mock.patch.object(
+            self.smoke,
+            "run_cmd",
+            side_effect=[(0, "Status: active", ""), (0, good_vpn_iptables, "")],
+        ):
+            self.smoke.check_firewall(runner_ok, vpn_cfg)
+        self.assertEqual(
+            {r["name"]: r["status"] for r in runner_ok.results}["DOCKER-USER chain enforced"],
+            "PASS",
+        )
+
     def test_gpg_and_x509_key_expiry_parsers(self):
         from datetime import datetime, timezone
 

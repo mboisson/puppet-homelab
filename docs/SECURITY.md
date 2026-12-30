@@ -29,7 +29,7 @@ Managed by [`homelab::hardening`](../site-modules/homelab/manifests/hardening.pp
 * **Admin user (`homelab::base`):** Creates `admin` (in `sudo` and `docker`, with passwordless sudo and your `ssh-ed25519` key in `/home/admin/.ssh/authorized_keys`) **before** `homelab::hardening` locks down SSH.
 * **OpenSSH (`/etc/ssh/sshd_config.d/00-homelab-hardening.conf`):** Uses `00-` prefix to take precedence over Ubuntu's `50-cloud-init.conf`. Disables root login and password authentication (key-only SSH).
 * **SSH login alerts (`pam_exec`):** `/usr/local/sbin/homelab-ssh-login-alert` (`homelab::hardening::enable_ssh_login_alerts: true`) runs non-blocking via double-fork on every interactive `sshd` session open and pushes an instant `HomelabSshLogin` alert (user + source IP) into Alertmanager (with Gmail SMTP fallback).
-* **Host firewall (`ufw`):** Default `deny incoming` / `allow outgoing`, with rate-limited SSH and full LAN access for `192.168.1.0/24` (`homelab::hardening::lan_cidr`).
+* **Host firewall (`ufw`):** Default `deny incoming` / `allow outgoing`, with rate-limited SSH and full LAN access for `192.168.1.0/24` (`homelab::hardening::lan_cidr`) plus any optional `homelab::hardening::trusted_vpn_cidrs` (e.g., personal IPSec or WireGuard client subnets, which are also trusted by `DOCKER-USER` and Caddy local vhosts).
 * **Service-owned firewall rules (`homelab::firewall_rule`):** Each service or instance declares its own extra `allowed_cidrs` in `data/homelab.yaml` / `data/services/*.yaml`. By default, remote OpenVPN LAN (`192.168.1.0/24`) is allowed **only** on:
   * Grafana (`3000`)
   * `hubitat2prom@primary` (`5000`) and `hubitat2prom@secondary` (`5001`)

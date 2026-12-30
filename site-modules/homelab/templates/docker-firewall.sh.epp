@@ -1,7 +1,9 @@
 <%- |
   String[1]             $lan_cidr,
   Hash[String[1], Hash] $instances,
+  Array[String[1]]      $trusted_vpn_cidrs = [],
 | -%>
+<%- $trusted_cidrs = unique([$lan_cidr] + $trusted_vpn_cidrs) -%>
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -19,13 +21,15 @@ set -euo pipefail
 -A DOCKER-USER -i docker0 -j RETURN
 -A DOCKER-USER -i br-+ -j RETURN
 -A DOCKER-USER -s 127.0.0.0/8 -j RETURN
-<% if $lan_cidr !~ /:/ { -%>
--A DOCKER-USER -s <%= $lan_cidr %> -j RETURN
+<% $trusted_cidrs.each |$tcidr| { -%>
+<%   if $tcidr !~ /:/ { -%>
+-A DOCKER-USER -s <%= $tcidr %> -j RETURN
+<%   } -%>
 <% } -%>
 <% $instances.each |$name, $cfg| { -%>
 <%   if $cfg['network_mode'] != 'host' and $cfg['allowed_cidrs'] { -%>
 <%     $cfg['allowed_cidrs'].each |$cidr| { -%>
-<%       if $cidr != $lan_cidr and $cidr !~ /:/ { -%>
+<%       if !($cidr in $trusted_cidrs) and $cidr !~ /:/ { -%>
 -A DOCKER-USER -s <%= $cidr %> -p tcp -m conntrack --ctdir ORIGINAL --ctorigdstport <%= $cfg['port'] %> -j RETURN
 <%       } -%>
 <%     } -%>
@@ -47,13 +51,15 @@ if [[ -x /usr/sbin/ip6tables-restore ]]; then
 -A DOCKER-USER -i br-+ -j RETURN
 -A DOCKER-USER -s ::1/128 -j RETURN
 -A DOCKER-USER -s fe80::/10 -j RETURN
-<% if $lan_cidr =~ /:/ { -%>
--A DOCKER-USER -s <%= $lan_cidr %> -j RETURN
+<% $trusted_cidrs.each |$tcidr| { -%>
+<%   if $tcidr =~ /:/ { -%>
+-A DOCKER-USER -s <%= $tcidr %> -j RETURN
+<%   } -%>
 <% } -%>
 <% $instances.each |$name, $cfg| { -%>
 <%   if $cfg['network_mode'] != 'host' and $cfg['allowed_cidrs'] { -%>
 <%     $cfg['allowed_cidrs'].each |$cidr| { -%>
-<%       if $cidr != $lan_cidr and $cidr =~ /:/ { -%>
+<%       if !($cidr in $trusted_cidrs) and $cidr =~ /:/ { -%>
 -A DOCKER-USER -s <%= $cidr %> -p tcp -m conntrack --ctdir ORIGINAL --ctorigdstport <%= $cfg['port'] %> -j RETURN
 <%       } -%>
 <%     } -%>

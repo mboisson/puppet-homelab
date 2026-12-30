@@ -267,6 +267,7 @@ class homelab::smoke_test (
   $expected_local_ip    = $homelab::dns::effective_local_ip
   $manage_firewall      = ($homelab::hardening::enabled and $homelab::hardening::manage_firewall)
   $lan_cidr             = $homelab::hardening::lan_cidr
+  $trusted_vpn_cidrs    = $homelab::hardening::trusted_vpn_cidrs
   $backup_status_file          = $homelab::backup::status_file
   $backup_max_age_hours        = $homelab::backup::max_age_hours
   $bluetooth_enabled           = $homelab::enable_bluetooth

@@ -423,6 +423,7 @@ class homelab::caddy (
         'tls_key_path'              => $tls_key_path,
         'local_scheme'              => $homelab::local_scheme,
         'lan_cidr'                  => $homelab::hardening::lan_cidr,
+        'trusted_vpn_cidrs'         => $homelab::hardening::trusted_vpn_cidrs,
         'local_vhost_extra_allowed_cidrs' => $local_vhost_extra_allowed_cidrs,
         'trusted_proxies'           => $trusted_proxies,
         'vhosts'                    => $effective_vhosts,

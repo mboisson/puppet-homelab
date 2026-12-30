@@ -8,8 +8,8 @@
 homelab::caddy::auto_vhosts: true
 homelab::caddy::http_port: 80
 homelab::caddy::https_port: 443
-# Extra CIDRs (beyond homelab::hardening::lan_cidr, which is always allowed)
-# permitted per local vhost (e.g. VPN subnets). Any CIDR listed here (or in a
+# Extra CIDRs (beyond homelab::hardening::lan_cidr and trusted_vpn_cidrs, which
+# are always allowed) permitted per local vhost (e.g. shared site-to-site VPNs).
 # vhost's local_extra_allowed_cidrs) is automatically opened in UFW on Caddy
 # ports 80/443; allowed_cidrs is only needed for additional firewall-only CIDRs.
 homelab::caddy::allowed_cidrs: []

@@ -26,6 +26,10 @@ homelab::autodeploy::config_allowed_gpg_fingerprints:
 
 # --- Host Hardening & Firewall (LAN CIDR allowed through UFW/DOCKER-USER) ---
 homelab::hardening::lan_cidr: '192.0.2.0/24'
+# Optional trusted VPN client subnets (e.g., personal IPSec/WireGuard pool) granted
+# LAN-equivalent access across UFW (rate-limited SSH + all ports), DOCKER-USER, and Caddy.
+# homelab::hardening::trusted_vpn_cidrs:
+#   - '198.51.100.0/24'
 # Source IPs that won't trigger SSH login alert emails (e.g., your own workstation).
 homelab::hardening::ssh_login_alert_ignore_ips:
   - '192.0.2.50'

@@ -39,7 +39,7 @@ homelab::caddy::local_vhost_extra_allowed_cidrs:
 | `homelab::caddy::acme_email` | `Optional[String[1]]` | `undef` | ACME registration email for Certbot (defaults to `homelab::notifications::mail_to`). |
 | `homelab::caddy::dns_propagation_seconds` | `Integer[10, 120]` | `30` | Wait time in seconds for Cloudflare DNS-01 TXT propagation. |
 | `homelab::caddy::allowed_cidrs` | `Array[String[1]]` | `[]` | Extra firewall-only CIDRs allowed on ports `80`/`443` (CIDRs in `local_vhost_extra_allowed_cidrs` are already added automatically). |
-| `homelab::caddy::local_vhost_extra_allowed_cidrs` | `Hash[String[1], Array[String[1]]]` | `{}` | Map of `<local_host> => [CIDRs]` allowed beyond `lan_cidr` on that local vhost (auto-opens UFW). |
+| `homelab::caddy::local_vhost_extra_allowed_cidrs` | `Hash[String[1], Array[String[1]]]` | `{}` | Map of `<local_host> => [CIDRs]` allowed beyond `lan_cidr` and `trusted_vpn_cidrs` on that local vhost (auto-opens UFW). |
 | `homelab::caddy::trusted_proxies` | `Array[String[1]]` | `['127.0.0.1/8', '::1']` | Trusted upstream proxy CIDRs for `X-Forwarded-For` handling. |
 | `homelab::caddy::vhosts` | `Hash[String[1], Hash]` | `{}` | Explicit dual LAN+remote vhost overrides/additions (`upstream`, `local_host`, `basic_auth`, `legacy_embedded_ui`, `enabled`). |
 | `homelab::caddy::extra_local_vhosts` | `Hash[String[1], Hash]` | `{}` | Additional LAN-only reverse proxies (`<local_host> => {upstream, extra_headers, redirects, flush_interval}`). |

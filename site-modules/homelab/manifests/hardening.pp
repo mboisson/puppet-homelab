@@ -11,6 +11,7 @@ class homelab::hardening (
   Integer[1, 65535] $ssh_port              = 22,
   Boolean $manage_firewall                 = true,
   String[1] $lan_cidr                      = '192.168.1.0/24',
+  Array[String[1]] $trusted_vpn_cidrs      = [],
   Boolean $enable_fail2ban                 = true,
   Boolean $enable_unattended_upgrades            = true,
   Boolean $unattended_auto_reboot                = false,
@@ -23,6 +24,8 @@ class homelab::hardening (
   Boolean $enable_ssh_login_alerts               = true,
   Array[String[1]] $ssh_login_alert_ignore_ips   = [],
 ) {
+  $trusted_cidrs = unique([$lan_cidr] + $trusted_vpn_cidrs)
+
   if $enabled {
     # -------------------------------------------------------------------------
     # 1. Slimming: purge unnecessary packages & block snapd from returning
@@ -335,6 +338,24 @@ class homelab::hardening (
           Exec['hardening_ufw_allow_ssh'],
           Exec['hardening_ufw_allow_lan'],
         ],
+      }
+
+      $trusted_vpn_cidrs.each |$cidr| {
+        if $cidr != $lan_cidr {
+          exec { "hardening_ufw_allow_ssh_vpn_${cidr}":
+            command  => "/usr/sbin/ufw insert 1 limit from ${cidr} to any port ${ssh_port} proto tcp comment 'Rate-limited SSH (Trusted VPN)' || /usr/sbin/ufw limit from ${cidr} to any port ${ssh_port} proto tcp comment 'Rate-limited SSH (Trusted VPN)'",
+            unless   => "/usr/sbin/ufw status | /usr/bin/grep -qE '^${ssh_port}/tcp( \\(v6\\))?[[:space:]]+LIMIT[[:space:]]+${cidr}([[:space:]]|\$)'",
+            provider => 'shell',
+            require  => Exec['hardening_ufw_enable'],
+          }
+
+          exec { "hardening_ufw_allow_vpn_${cidr}":
+            command  => "/usr/sbin/ufw allow from ${cidr} comment 'Trusted VPN'",
+            unless   => "/usr/sbin/ufw status | /usr/bin/grep -qE '^Anywhere( \\(v6\\))?[[:space:]]+ALLOW[[:space:]]+${cidr}([[:space:]]|\$)'",
+            provider => 'shell',
+            require  => Exec["hardening_ufw_allow_ssh_vpn_${cidr}"],
+          }
+        }
       }
     }
 

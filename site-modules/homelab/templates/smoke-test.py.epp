@@ -516,17 +516,27 @@ def check_firewall(runner: SmokeRunner, cfg: dict):
 
     rc, out, err = run_cmd(["iptables", "-S", "DOCKER-USER"])
     lan_cidr = fw.get("lan_cidr", "192.168.1.0/24")
+    trusted_vpn_cidrs = fw.get("trusted_vpn_cidrs") or []
+    expected_v4 = [c for c in [lan_cidr, *trusted_vpn_cidrs] if ":" not in str(c)]
     rules = [line.strip() for line in out.splitlines() if line.strip().startswith("-A DOCKER-USER ")]
-    has_lan = any(f"-s {lan_cidr}" in r and "-j RETURN" in r for r in rules)
+    missing_cidrs = [
+        c for c in expected_v4 if not any(f"-s {c}" in r and "-j RETURN" in r for r in rules)
+    ]
     drop_indices = [i for i, r in enumerate(rules) if r.endswith(" -j DROP")]
     bare_return_before_drop = any(
         r == "-A DOCKER-USER -j RETURN" and drop_indices and i < drop_indices[0]
         for i, r in enumerate(rules)
     )
-    if rc == 0 and has_lan and drop_indices and not bare_return_before_drop:
-        runner.record("firewall", "DOCKER-USER chain enforced", "PASS", f"allows {lan_cidr}, drops unauthorized")
+    if rc == 0 and not missing_cidrs and drop_indices and not bare_return_before_drop:
+        runner.record(
+            "firewall",
+            "DOCKER-USER chain enforced",
+            "PASS",
+            f"allows {', '.join(expected_v4)}, drops unauthorized",
+        )
     else:
-        runner.record("firewall", "DOCKER-USER chain enforced", "FAIL", err or out or f"rc={rc}")
+        detail = f"missing DOCKER-USER RETURN for {', '.join(missing_cidrs)}" if (rc == 0 and missing_cidrs) else (err or out or f"rc={rc}")
+        runner.record("firewall", "DOCKER-USER chain enforced", "FAIL", detail)
 
 
 def check_backups(runner: SmokeRunner, cfg: dict):

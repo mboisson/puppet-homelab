@@ -12,6 +12,7 @@ Hardens Ubuntu Server LTS by purging `snapd` and unneeded packages, blacklisting
 ## Main Configuration Options
 
 - **`homelab::hardening::lan_cidr`:** Primary LAN CIDR automatically allowed through UFW, `DOCKER-USER`, and Caddy local vhosts.
+- **`homelab::hardening::trusted_vpn_cidrs`:** Additional fully trusted VPN client CIDRs (e.g., personal IPSec or WireGuard pools) granted the same LAN-equivalent access through UFW (rate-limited SSH + full LAN allow), `DOCKER-USER`, and Caddy local vhosts.
 - **`homelab::hardening::ssh_password_auth` / `ssh_port`:** Enforces key-only SSH once `homelab::admin_users` defines at least one SSH key.
 - **`homelab::hardening::enable_ssh_login_alerts` / `ssh_login_alert_ignore_ips`:** Sends Alertmanager/SMTP alerts on SSH logins except from trusted workstation IPs.
 - **`homelab::hardening::enable_unattended_upgrades`:** Automatically installs Ubuntu and third-party APT security patches without surprise reboots.
@@ -20,6 +21,8 @@ Hardens Ubuntu Server LTS by purging `snapd` and unneeded packages, blacklisting
 
 ```yaml
 homelab::hardening::lan_cidr: '192.0.2.0/24'
+homelab::hardening::trusted_vpn_cidrs:
+  - '198.51.100.0/24'
 homelab::hardening::ssh_login_alert_ignore_ips:
   - '192.0.2.50'
 ```
@@ -38,6 +41,7 @@ homelab::hardening::ssh_login_alert_ignore_ips:
 | `homelab::hardening::ssh_port` | `Integer[1, 65535]` | `22` | SSH daemon TCP port. |
 | `homelab::hardening::manage_firewall` | `Boolean` | `true` | Manage UFW and `DOCKER-USER` iptables firewall rules. |
 | `homelab::hardening::lan_cidr` | `String[1]` | `'192.168.1.0/24'` | Primary LAN CIDR trusted by UFW, `DOCKER-USER`, and Caddy. |
+| `homelab::hardening::trusted_vpn_cidrs` | `Array[String[1]]` | `[]` | Additional trusted VPN client CIDRs (e.g., IPSec/WireGuard pools) granted LAN-equivalent access across UFW (rate-limited SSH + all ports), `DOCKER-USER`, and Caddy local vhosts. |
 | `homelab::hardening::enable_fail2ban` | `Boolean` | `true` | Install and enable Fail2ban SSH jail. |
 | `homelab::hardening::enable_unattended_upgrades` | `Boolean` | `true` | Enable automatic APT security updates. |
 | `homelab::hardening::unattended_auto_reboot` | `Boolean` | `false` | Allow `unattended-upgrades` to automatically reboot when required. |

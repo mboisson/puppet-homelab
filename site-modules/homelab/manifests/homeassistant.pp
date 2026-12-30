@@ -175,8 +175,9 @@ class homelab::homeassistant (
       group   => 'root',
       mode    => '0750',
       content => epp('homelab/docker-firewall.sh.epp', {
-        'lan_cidr'  => $homelab::hardening::lan_cidr,
-        'instances' => $instances,
+        'lan_cidr'          => $homelab::hardening::lan_cidr,
+        'trusted_vpn_cidrs' => $homelab::hardening::trusted_vpn_cidrs,
+        'instances'         => $instances,
       }),
       notify  => Service['homelab-docker-firewall'],
     }

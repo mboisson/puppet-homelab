@@ -46,6 +46,7 @@ homelab::hardening::ssh_password_auth: false
 homelab::hardening::ssh_port: 22
 homelab::hardening::manage_firewall: true
 homelab::hardening::lan_cidr: '192.168.1.0/24'
+homelab::hardening::trusted_vpn_cidrs: []
 homelab::hardening::enable_fail2ban: true
 homelab::hardening::enable_unattended_upgrades: true
 homelab::hardening::unattended_auto_reboot: false
