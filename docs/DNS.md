@@ -105,6 +105,6 @@ dig @<mini-pc-ip> +short ha.home.arpa
 curl -I -H 'Host: grafana.home.arpa' http://<mini-pc-ip>/
 ```
 
-Once verified, set `<mini-pc-ip>` as your **Primary DNS** in your router's LAN DHCP settings (`http://192.168.1.1`). You can open the AdGuard Home web UI anytime at `http://<mini-pc-ip>:3080` (or `https://dns.example.com` when [remote access](REMOTE_ACCESS.md) is enabled).
+Once verified, set `<mini-pc-ip>` as your **Primary DNS** in your router's LAN DHCP settings (`http://192.168.1.1`). You can open the AdGuard Home web UI anytime on LAN/VPN at `http://dns.home.arpa` or `http://<mini-pc-ip>:3080` (public exposure at `https://dns.example.com` is disabled by default; opt in with `homelab::dns::remote_enabled: true` when [remote access](REMOTE_ACCESS.md) is enabled).
 
 *(Optional: set a login password for the AdGuard Home web UI by encrypting a bcrypt hash as `homelab::dns::admin_password_hash` in [`data/secrets.eyaml`](../examples/site-config/data/secrets.eyaml.example); see [`SECRETS.md`](SECRETS.md).)*

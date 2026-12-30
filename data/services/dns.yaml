@@ -4,6 +4,7 @@ homelab::dns::version: 'v1.0.3'
 homelab::dns::dns_port: 53
 homelab::dns::web_port: 3080
 homelab::dns::local_host: 'dns'
+homelab::dns::remote_enabled: false
 homelab::dns::unbound_port: 5335
 homelab::dns::admin_user: 'admin'
 homelab::dns::admin_password_hash: ~

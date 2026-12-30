@@ -11,6 +11,7 @@ class homelab::dns (
   Integer[1, 65535] $dns_port                  = 53,
   Integer[1, 65535] $web_port                  = 3080,
   String[1] $local_host                        = 'dns',
+  Boolean $remote_enabled                      = false,
   Integer[1, 65535] $unbound_port              = 5335,
   String[1] $admin_user                        = 'admin',
   Optional[String[1]] $admin_password_hash     = undef,

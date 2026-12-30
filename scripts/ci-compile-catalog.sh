@@ -336,13 +336,14 @@ vm_card = portal_items.find { |i| i["name"] == "VictoriaMetrics" }
 abort "VictoriaMetrics portal card should derive https://vm.example.com/vmui" unless vm_card && vm_card["remote_url"] == "https://vm.example.com/vmui"
 am_card = portal_items.find { |i| i["name"] == "Alertmanager" }
 abort "Alertmanager portal card should point to Grafana silences remotely" unless am_card && am_card["remote_url"] == "https://grafana.example.com/alerting/silences"
-%w[Scrypted Homebox Wallos Nextcloud VictoriaLogs].each do |lan_only_prefix|
+%w[AdGuard Scrypted Homebox Wallos Nextcloud VictoriaLogs].each do |lan_only_prefix|
   card = portal_items.find { |i| i["name"].start_with?(lan_only_prefix) }
   abort "#{lan_only_prefix} should remain LAN-only (no remote_url)" if card && card["remote_url"]
 end
 if remote_access
   caddy_txt = files["/etc/caddy/Caddyfile"]
   abort "Caddyfile should include http://home.example.com:80 when remote_access=true" unless caddy_txt.include?("http://home.example.com:80")
+  abort "Caddyfile should omit http://dns.example.com:80 by default (homelab::dns::remote_enabled=false)" if caddy_txt.include?("http://dns.example.com:80")
   portal_block = caddy_txt.split("http://home.example.com:80", 2)[1].to_s.split("\nhttp://", 2)[0].to_s
   abort "home.example.com should inherit basic_auth from vm.example.com" unless portal_block.include?("basic_auth {")
 else

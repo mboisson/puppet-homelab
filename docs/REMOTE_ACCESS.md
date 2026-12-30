@@ -34,8 +34,8 @@ Caddy listens on `http://127.0.0.1:80` (`auto_https off`) and routes based on th
    * `ha.example.com` → `http://127.0.0.1:80`
    * `ha-secondary.example.com` → `http://127.0.0.1:80`
    * `vm.example.com` → `http://127.0.0.1:80`
-   * `dns.example.com` → `http://127.0.0.1:80`
    * `health.example.com` → `http://127.0.0.1:80`
+   * *(Optional: `dns.example.com` → `http://127.0.0.1:80` only if `homelab::dns::remote_enabled: true`; AdGuard Home is LAN/VPN-only by default)*
    *(Alternatively, configure a single wildcard hostname `*.example.com` → `http://127.0.0.1:80`.)*
 
 ---

@@ -36,6 +36,7 @@ homelab::dns::report_enabled: true
 | `homelab::dns::dns_port` | `Integer[1, 65535]` | `53` | DNS UDP/TCP listening port. |
 | `homelab::dns::web_port` | `Integer[1, 65535]` | `3080` | AdGuard Home web UI port (bound to `127.0.0.1` unless `allowed_cidrs` is set). |
 | `homelab::dns::local_host` | `String[1]` | `'dns'` | Caddy subdomain under `homelab::local_domain` (default `dns`). |
+| `homelab::dns::remote_enabled` | `Boolean` | `false` | Also expose the AdGuard Home UI publicly at `<local_host>.<domain>` when `homelab::remote_access` is `true` (off by default to keep DNS admin LAN/VPN-only and avoid Safe Browsing false positives on login pages). |
 | `homelab::dns::unbound_port` | `Integer[1, 65535]` | `5335` | Local Unbound recursive DNSSEC resolver port on `127.0.0.1`. |
 | `homelab::dns::admin_user` | `String[1]` | `'admin'` | AdGuard Home web UI admin username. |
 | `homelab::dns::admin_password_hash` | `Optional[String[1]]` | `undef` | Bcrypt password hash for the web UI admin user (encrypted in `secrets.eyaml`). |

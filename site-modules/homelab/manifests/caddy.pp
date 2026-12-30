@@ -38,6 +38,7 @@ class homelab::caddy (
   $dns_enabled           = lookup('homelab::dns::enabled', Boolean, 'first', true)
   $dns_web_port          = lookup('homelab::dns::web_port', Integer[1, 65535], 'first', 3080)
   $dns_local_host        = lookup('homelab::dns::local_host', String[1], 'first', 'dns')
+  $dns_remote_enabled    = lookup('homelab::dns::remote_enabled', Boolean, 'first', false)
 
   $portal_enabled        = lookup('homelab::portal::enabled', Boolean, 'first', true)
   $portal_local_host     = lookup('homelab::portal::local_host', String[1], 'first', 'home')
@@ -77,7 +78,7 @@ class homelab::caddy (
     },
     default => {},
   }
-  $auto_dns_vhost = ($auto_vhosts and $dns_enabled) ? {
+  $auto_dns_vhost = ($auto_vhosts and $dns_enabled and $dns_remote_enabled) ? {
     true    => {
       "${dns_local_host}.${homelab::domain}" => {
         'upstream'   => "http://127.0.0.1:${dns_web_port}",
@@ -290,10 +291,21 @@ class homelab::caddy (
     },
     default => {},
   }
+  $auto_dns_local_vhost_raw = ($auto_vhosts and $dns_enabled and !$dns_remote_enabled) ? {
+    true    => {
+      $dns_local_host => {
+        'upstream' => "http://127.0.0.1:${dns_web_port}",
+      },
+    },
+    default => {},
+  }
+  $auto_dns_local_vhost = $auto_dns_local_vhost_raw.filter |$lh, $cfg| {
+    !($lh in $extra_local_vhosts) and !($cfg['upstream'] in $explicit_upstreams)
+  }
   $auto_hub_local_vhosts = $auto_hub_local_vhosts_raw.filter |$lh, $cfg| {
     !($lh in $extra_local_vhosts) and !($cfg['upstream'] in $explicit_upstreams)
   }
-  $effective_local_vhosts = $scrypted_local_vhost + $homebox_local_vhost + $wallos_local_vhost + $speedtest_local_vhost + $vl_local_vhost + $nextcloud_local_vhost + $auto_hub_local_vhosts + $extra_local_vhosts
+  $effective_local_vhosts = $auto_dns_local_vhost + $scrypted_local_vhost + $homebox_local_vhost + $wallos_local_vhost + $speedtest_local_vhost + $vl_local_vhost + $nextcloud_local_vhost + $auto_hub_local_vhosts + $extra_local_vhosts
 
   exec { 'caddy_apt_keyring':
     command  => 'curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg && chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg',
