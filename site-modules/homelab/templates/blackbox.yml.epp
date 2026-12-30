@@ -1,0 +1,43 @@
+<%- |
+  String[1] $dns_local_query,
+  String[1] $dns_recursive_query,
+| -%>
+# Managed by Puppet (homelab::monitoring)
+modules:
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: true
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      valid_status_codes: [] # defaults to 2xx
+
+  icmp:
+    prober: icmp
+    timeout: 5s
+    icmp:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+
+  dns_local:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip4
+      transport_protocol: udp
+      query_name: "<%= $dns_local_query %>"
+      query_type: A
+      valid_rcodes:
+        - NOERROR
+
+  dns_recursive:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip4
+      transport_protocol: udp
+      query_name: "<%= $dns_recursive_query %>"
+      query_type: A
+      valid_rcodes:
+        - NOERROR

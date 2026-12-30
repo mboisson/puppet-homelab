@@ -1,0 +1,14 @@
+<%- |
+  String[1] $sync_script,
+| -%>
+# Managed by Puppet (homelab::hubitat2prom)
+[Unit]
+Description=Pull and deploy hubitat2prometheus config/app updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $sync_script %>
+StandardOutput=journal
+StandardError=journal

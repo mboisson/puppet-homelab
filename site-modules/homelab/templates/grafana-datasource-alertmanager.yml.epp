@@ -1,0 +1,16 @@
+<%- |
+  Integer[1, 65535] $am_port,
+| -%>
+# Managed by Puppet (homelab::grafana)
+apiVersion: 1
+
+datasources:
+  - name: Alertmanager
+    type: alertmanager
+    uid: homelab-alertmanager
+    access: proxy
+    url: http://127.0.0.1:<%= $am_port %>
+    editable: false
+    jsonData:
+      implementation: prometheus
+      handleGrafanaManagedAlerts: true

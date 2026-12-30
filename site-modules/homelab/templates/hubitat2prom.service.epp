@@ -1,0 +1,38 @@
+<%- |
+  String[1] $runtime_dir,
+  String[1] $venv_dir,
+  String[1] $env_dir,
+| -%>
+# Managed by Puppet (homelab::hubitat2prom)
+[Unit]
+Description=Hubitat to Prometheus exporter (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=homelab
+Group=homelab
+WorkingDirectory=<%= $runtime_dir %>
+# Shared HE_METRICS from overlay config repo (optional if not configured)
+EnvironmentFile=-<%= $runtime_dir %>/.env
+# Per-instance HE_URI, HE_TOKEN, BIND_ADDR, PORT, WORKERS (and optional HE_METRICS override)
+EnvironmentFile=<%= $env_dir %>/%i.env
+ExecStart=<%= $venv_dir %>/bin/gunicorn -w ${WORKERS} --graceful-timeout 5 -b ${BIND_ADDR}:${PORT} app:app
+TimeoutStopSec=10s
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

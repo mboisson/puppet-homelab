@@ -1,0 +1,12 @@
+---
+# Apple Health Auto Export WSGI ingester -> VictoriaMetrics (/api/v2/write).
+# Set repo_url / repo_branch in your site config to use any compatible fork.
+homelab::healthkit::repo_url: ~
+homelab::healthkit::repo_branch: 'main'
+homelab::healthkit::install_dir: '/opt/healthkit-ingester'
+homelab::healthkit::bind_addr: '127.0.0.1'
+homelab::healthkit::workers: 2
+homelab::healthkit::vm_host: '127.0.0.1'
+homelab::healthkit::vm_port: 8428
+homelab::healthkit::default_org: 'homelab'
+homelab::healthkit::instances: {}

@@ -1,0 +1,117 @@
+<%- |
+  String[1]        $config_repo_url,
+  String[1]        $config_repo_branch,
+  String[1]        $config_repo_dir,
+  String[1]        $config_deploy_key_path,
+  String[1]        $known_hosts_file,
+  String[1]        $runtime_dir,
+  String[1]        $venv_dir,
+  Array[String[1]] $instance_names,
+| -%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Managed by Puppet (homelab::hubitat2prom)
+# Pulls updates from the configured hubitat2prom overlay config repository (app.py + .env),
+# validates syntax before deploying (never executing app.py as root), updates
+# the runtime directory, and restarts the unprivileged hubitat2prom@* services.
+
+REPO_URL="<%= $config_repo_url %>"
+BRANCH="<%= $config_repo_branch %>"
+REPO_DIR="<%= $config_repo_dir %>"
+DEPLOY_KEY="<%= $config_deploy_key_path %>"
+KNOWN_HOSTS="<%= $known_hosts_file %>"
+RUNTIME_DIR="<%= $runtime_dir %>"
+PYTHON_BIN="<%= $venv_dir %>/bin/python3"
+INSTANCES=(<% $instance_names.each |$inst| { %>"<%= $inst %>" <% } %>)
+LOCK_FILE="/run/lock/hubitat2prom-sync.lock"
+
+FORCE="false"
+NO_RESTART="false"
+for arg in "$@"; do
+  case "${arg}" in
+    --force)      FORCE="true" ;;
+    --no-restart) NO_RESTART="true" ;;
+  esac
+done
+
+exec 9>"${LOCK_FILE}"
+if ! flock -n 9; then
+  exit 0
+fi
+
+if [[ ! -r "${DEPLOY_KEY}" ]]; then
+  echo "Deploy key not found at ${DEPLOY_KEY}; skipping hubitat2prometheus sync."
+  exit 0
+fi
+
+export GIT_SSH_COMMAND="ssh -i ${DEPLOY_KEY} -o IdentitiesOnly=yes -o UserKnownHostsFile=${KNOWN_HOSTS} -o StrictHostKeyChecking=yes -o BatchMode=yes"
+
+CHANGED="false"
+if [[ ! -d "${REPO_DIR}/.git" ]]; then
+  echo "Cloning ${REPO_URL} into ${REPO_DIR}..."
+  git clone --branch "${BRANCH}" "${REPO_URL}" "${REPO_DIR}"
+  CHANGED="true"
+else
+  CURRENT_URL="$(git -C "${REPO_DIR}" remote get-url origin 2>/dev/null || true)"
+  if [[ "${CURRENT_URL}" != "${REPO_URL}" ]]; then
+    git -C "${REPO_DIR}" remote set-url origin "${REPO_URL}"
+  fi
+
+  git -C "${REPO_DIR}" fetch --quiet origin "${BRANCH}"
+  LOCAL_SHA="$(git -C "${REPO_DIR}" rev-parse HEAD)"
+  REMOTE_SHA="$(git -C "${REPO_DIR}" rev-parse "origin/${BRANCH}")"
+
+  if [[ "${LOCAL_SHA}" != "${REMOTE_SHA}" ]]; then
+    echo "Updating ${REPO_DIR} from ${LOCAL_SHA:0:8} to ${REMOTE_SHA:0:8}..."
+    git -C "${REPO_DIR}" merge --ff-only "origin/${BRANCH}"
+    CHANGED="true"
+  fi
+fi
+
+# Deploy if git changed, --force was passed, or runtime files are out of sync.
+if [[ "${CHANGED}" != "true" && "${FORCE}" != "true" ]]; then
+  ENV_IN_SYNC="false"
+  if [[ -f "${REPO_DIR}/.env" && -f "${RUNTIME_DIR}/.env" ]]; then
+    if cmp -s "${REPO_DIR}/.env" "${RUNTIME_DIR}/.env" 2>/dev/null; then
+      ENV_IN_SYNC="true"
+    fi
+  elif [[ ! -f "${REPO_DIR}/.env" && ! -f "${RUNTIME_DIR}/.env" ]]; then
+    ENV_IN_SYNC="true"
+  fi
+  if cmp -s "${REPO_DIR}/app.py" "${RUNTIME_DIR}/app.py" 2>/dev/null && [[ "${ENV_IN_SYNC}" == "true" ]]; then
+    exit 0
+  fi
+fi
+
+# Validate app.py syntax in memory (parses AST only; does NOT execute app.py
+# or leave __pycache__ files inside the git checkout).
+if [[ ! -f "${REPO_DIR}/app.py" ]]; then
+  echo "ERROR: ${REPO_DIR}/app.py missing; aborting deploy." >&2
+  exit 1
+fi
+if ! "${PYTHON_BIN}" -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(), filename=sys.argv[1])' "${REPO_DIR}/app.py"; then
+  echo "ERROR: ${REPO_DIR}/app.py failed syntax validation; keeping current running scrapers." >&2
+  exit 1
+fi
+
+# Validate .env only contains comments, blank lines, or HE_METRICS=...
+if [[ -f "${REPO_DIR}/.env" ]]; then
+  if tr -d '\r' < "${REPO_DIR}/.env" | grep -vqE '^[[:space:]]*(#.*)?$|^HE_METRICS="?([A-Za-z0-9_,.-]*)"?$'; then
+    echo "ERROR: ${REPO_DIR}/.env contains unexpected directives (only HE_METRICS=... allowed); aborting." >&2
+    exit 1
+  fi
+  install -m 0640 -o root -g homelab "${REPO_DIR}/.env" "${RUNTIME_DIR}/.env"
+else
+  rm -f "${RUNTIME_DIR}/.env"
+fi
+
+install -m 0644 -o root -g homelab "${REPO_DIR}/app.py" "${RUNTIME_DIR}/app.py"
+echo "Deployed updated hubitat2prometheus app.py and .env to ${RUNTIME_DIR}."
+
+if [[ "${NO_RESTART}" != "true" && ${#INSTANCES[@]} -gt 0 ]]; then
+  for inst in "${INSTANCES[@]}"; do
+    echo "Restarting hubitat2prom@${inst}..."
+    systemctl restart "hubitat2prom@${inst}"
+  done
+fi

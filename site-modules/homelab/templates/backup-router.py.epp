@@ -1,0 +1,167 @@
+<%- |
+  String[1] $config_file,
+  String[1] $status_file,
+| -%>
+#!/usr/bin/env python3
+"""Downloads ASUS AsusWRT router config backups (nvram.cfg, nvram-show, /jffs) over SSH.
+
+Managed by Puppet (homelab::router).
+
+Called by homelab-backup before Restic upload so router configuration, DHCP
+reservations, WireGuard/OpenVPN/IPSec keys, and firewall rules are backed up
+nightly to Cloudflare R2 alongside the rest of the homelab.
+
+Gracefully skips (exit 0) if the dedicated router SSH key has not been
+provisioned yet.
+"""
+
+import fcntl
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import time
+
+CONFIG_PATH = pathlib.Path("<%= $config_file %>")
+STATUS_FILE = pathlib.Path("<%= $status_file %>")
+
+
+def record_router_status(ok: bool, err_msg: str = "", size_bytes: int = 0) -> None:
+    STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = STATUS_FILE.parent / ".status.lock"
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        data = {}
+        if STATUS_FILE.exists():
+            try:
+                data = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+        entry = data.get("router") if isinstance(data.get("router"), dict) else {}
+        now = time.time()
+        entry["last_run_ts"] = now
+        entry["last_ok"] = ok
+        if ok:
+            entry["last_success_ts"] = now
+            entry["last_error"] = ""
+            entry["size_bytes"] = size_bytes
+        else:
+            entry["last_error"] = err_msg
+        data["router"] = entry
+        fd, tmp_name = tempfile.mkstemp(dir=str(STATUS_FILE.parent), prefix=".status.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(data, indent=2))
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_name, STATUS_FILE)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+
+def ssh_base(cfg: dict) -> list:
+    cmd = [
+        "/usr/bin/ssh",
+        "-i", str(cfg["ssh_key_path"]),
+        "-p", str(cfg.get("ssh_port", 22)),
+        "-o", "IdentitiesOnly=yes",
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=10",
+    ]
+    kh = cfg.get("known_hosts_path")
+    if kh and pathlib.Path(kh).is_file():
+        cmd.extend(["-o", f"UserKnownHostsFile={kh}", "-o", "StrictHostKeyChecking=yes"])
+    else:
+        cmd.extend(["-o", "StrictHostKeyChecking=accept-new"])
+    cmd.append(f"{cfg['ssh_user']}@{cfg['host']}")
+    return cmd
+
+
+def run_router_backup(cfg: dict, dest_dir: pathlib.Path) -> tuple:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    base = ssh_base(cfg)
+    forced = bool(cfg.get("use_forced_command", True))
+    total_bytes = 0
+
+    # 1. Official ASUS .CFG binary backup via nvram save (immediately cleaned from /tmp)
+    cmd_cfg = (
+        "backup-nvram-cfg"
+        if forced
+        else "nvram save /tmp/.homelab-nvram.cfg >/dev/null 2>&1 && cat /tmp/.homelab-nvram.cfg; rm -f /tmp/.homelab-nvram.cfg"
+    )
+    cfg_proc = subprocess.run(base + [cmd_cfg], capture_output=True, timeout=30)
+    if cfg_proc.returncode != 0 or len(cfg_proc.stdout) < 1024:
+        err = cfg_proc.stderr.decode("utf-8", "replace").strip() or f"nvram.cfg too small ({len(cfg_proc.stdout)} bytes)"
+        return False, f"nvram save failed: {err}", 0
+    nvram_cfg_path = dest_dir / "nvram.cfg"
+    nvram_cfg_path.write_bytes(cfg_proc.stdout)
+    os.chmod(nvram_cfg_path, 0o600)
+    total_bytes += len(cfg_proc.stdout)
+
+    # 2. Sorted human-readable nvram dump for inspection/diffing
+    cmd_show = "backup-nvram-show" if forced else "nvram show 2>/dev/null | sort"
+    show_proc = subprocess.run(base + [cmd_show], capture_output=True, timeout=30)
+    if show_proc.returncode == 0 and show_proc.stdout:
+        nvram_txt_path = dest_dir / "nvram-show.txt"
+        nvram_txt_path.write_bytes(show_proc.stdout)
+        os.chmod(nvram_txt_path, 0o600)
+        total_bytes += len(show_proc.stdout)
+
+    # 3. /jffs archive (VPN certs/keys, Guest Network Pro, custom files)
+    cmd_jffs = "backup-jffs" if forced else "tar -czf - -C / jffs 2>/dev/null"
+    jffs_proc = subprocess.run(base + [cmd_jffs], capture_output=True, timeout=60)
+    if len(jffs_proc.stdout) < 100:
+        err = jffs_proc.stderr.decode("utf-8", "replace").strip() or f"jffs.tar.gz too small ({len(jffs_proc.stdout)} bytes)"
+        return False, f"/jffs archive failed: {err}", total_bytes
+    jffs_path = dest_dir / "jffs.tar.gz"
+    jffs_path.write_bytes(jffs_proc.stdout)
+    os.chmod(jffs_path, 0o600)
+    total_bytes += len(jffs_proc.stdout)
+
+    # 4. Current DHCP leases table
+    cmd_leases = "backup-leases" if forced else "cat /var/lib/misc/dnsmasq.leases 2>/dev/null || true"
+    leases_proc = subprocess.run(base + [cmd_leases], capture_output=True, timeout=15)
+    if leases_proc.stdout:
+        leases_path = dest_dir / "dnsmasq.leases"
+        leases_path.write_bytes(leases_proc.stdout)
+        os.chmod(leases_path, 0o600)
+        total_bytes += len(leases_proc.stdout)
+
+    print(f"==> Backed up ASUS router ({cfg['host']}, {total_bytes:,} bytes) -> {dest_dir}")
+    return True, "", total_bytes
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(f"Usage: {sys.argv[0]} <staging_router_dir>", file=sys.stderr)
+        return 2
+    if not CONFIG_PATH.is_file():
+        return 0
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    if not cfg.get("enable_backup", True):
+        return 0
+    key_path = pathlib.Path(cfg.get("ssh_key_path", ""))
+    if not key_path.is_file():
+        print(f"Router SSH key not present at {key_path}; skipping router backup.")
+        return 0
+
+    try:
+        ok, err_msg, size_bytes = run_router_backup(cfg, pathlib.Path(sys.argv[1]))
+    except Exception as exc:
+        ok, err_msg, size_bytes = False, str(exc), 0
+
+    record_router_status(ok, err_msg, size_bytes)
+    if not ok:
+        print(f"ERROR: Router backup failed: {err_msg}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

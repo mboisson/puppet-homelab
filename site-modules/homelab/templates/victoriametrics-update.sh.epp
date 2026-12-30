@@ -1,0 +1,66 @@
+<%- |
+  String[1] $arch,
+  String[1] $active_bin,
+| -%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Managed by Puppet (homelab::victoriametrics)
+# Checks GitHub Releases for the latest v1.x VictoriaMetrics release (or a
+# pinned tag passed as $1), verifies its SHA-256 checksum, updates the symlink
+# atomically, restarts victoriametrics, and keeps the previous binary for rollback.
+
+ARCH="<%= $arch %>"
+ACTIVE_BIN="<%= $active_bin %>"
+TARGET_VERSION="${1:-latest}"
+NO_RESTART="false"
+if [[ "${2:-}" == "--no-restart" ]]; then
+  NO_RESTART="true"
+fi
+
+if [[ "${TARGET_VERSION}" == "latest" ]]; then
+  TARGET_VERSION="$(curl -fsSL https://api.github.com/repos/VictoriaMetrics/VictoriaMetrics/releases/latest | jq -r '.tag_name')"
+  if [[ ! "${TARGET_VERSION}" =~ ^v1\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: Unexpected latest VictoriaMetrics tag: ${TARGET_VERSION}" >&2
+    exit 1
+  fi
+fi
+
+VERSIONED_BIN="/usr/local/bin/victoria-metrics-prod-${TARGET_VERSION}"
+CURRENT_TARGET="$(readlink -f "${ACTIVE_BIN}" 2>/dev/null || true)"
+
+if [[ "${CURRENT_TARGET}" == "${VERSIONED_BIN}" && -x "${VERSIONED_BIN}" ]]; then
+  exit 0
+fi
+
+if [[ ! -x "${VERSIONED_BIN}" ]]; then
+  TARBALL="victoria-metrics-linux-${ARCH}-${TARGET_VERSION}.tar.gz"
+  CHECKSUMS="victoria-metrics-linux-${ARCH}-${TARGET_VERSION}_checksums.txt"
+  RELEASE_BASE="https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/${TARGET_VERSION}"
+
+  TMP_DIR="$(mktemp -d)"
+  trap 'rm -rf "${TMP_DIR}"' EXIT
+
+  echo "Downloading VictoriaMetrics ${TARGET_VERSION} (${ARCH})..."
+  curl -fsSL "${RELEASE_BASE}/${TARBALL}" -o "${TMP_DIR}/${TARBALL}"
+  curl -fsSL "${RELEASE_BASE}/${CHECKSUMS}" -o "${TMP_DIR}/${CHECKSUMS}"
+  (cd "${TMP_DIR}" && grep -E "[[:space:]]\*?${TARBALL}$" "${TMP_DIR}/${CHECKSUMS}" | sha256sum -c -)
+  tar -xzf "${TMP_DIR}/${TARBALL}" -C "${TMP_DIR}" victoria-metrics-prod
+  install -m 0755 -o root -g root "${TMP_DIR}/victoria-metrics-prod" "${VERSIONED_BIN}"
+fi
+
+ln -sfn "${VERSIONED_BIN}" "${ACTIVE_BIN}"
+echo "VictoriaMetrics updated to ${TARGET_VERSION}."
+
+if [[ "${NO_RESTART}" != "true" ]] && systemctl is-active --quiet victoriametrics; then
+  systemctl restart victoriametrics
+fi
+
+# Keep the active binary plus the 1 most recent previous binary for rollback.
+# shellcheck disable=SC2012
+mapfile -t OLD_BINS < <(ls -1t /usr/local/bin/victoria-metrics-prod-v* 2>/dev/null | tail -n +3 || true)
+for old in "${OLD_BINS[@]}"; do
+  if [[ "${old}" != "${VERSIONED_BIN}" ]]; then
+    rm -f "${old}"
+  fi
+done

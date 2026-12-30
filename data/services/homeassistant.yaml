@@ -1,0 +1,12 @@
+---
+# Home Assistant Docker container(s).
+# Define one or more instances under homelab::homeassistant::instances in your
+# site config.
+homelab::homeassistant::image: 'ghcr.io/home-assistant/home-assistant:stable'
+homelab::homeassistant::auto_update: false
+homelab::homeassistant::auto_update_schedule: 'Sun *-*-* 03:30:00'
+homelab::homeassistant::trusted_proxies:
+  - '127.0.0.1'
+  - '::1'
+  - '172.16.0.0/12'
+homelab::homeassistant::instances: {}

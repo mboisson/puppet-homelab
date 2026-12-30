@@ -1,0 +1,14 @@
+<%- |
+  String[1] $schedule,
+| -%>
+# Managed by Puppet (homelab::backup)
+[Unit]
+Description=Weekly Restic repository integrity check timer
+
+[Timer]
+OnCalendar=<%= $schedule %>
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

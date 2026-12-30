@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Homelab</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">H</div>
+        <div>
+          <h1 id="portal-title">Homelab</h1>
+          <div class="subtitle" id="portal-subtitle">Local Network Portal</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <label class="search-wrap" aria-label="Filter services">
+          <input id="search-input" type="search" placeholder="Filter services ( / )" autocomplete="off">
+        </label>
+        <button id="refresh-btn" class="icon-btn" type="button" title="Refresh live metrics">Refresh</button>
+        <button id="theme-btn" class="icon-btn" type="button" title="Toggle light or dark theme">Theme</button>
+      </div>
+    </header>
+
+    <section class="alerts-banner hidden" id="alerts-banner" aria-live="polite">
+      <div class="alerts-banner-body">
+        <strong id="alerts-banner-title">Active Alerts</strong>
+        <div class="alerts-banner-list" id="alerts-banner-list"></div>
+      </div>
+      <a class="alerts-banner-btn" id="alerts-banner-link" href="#" target="_blank" rel="noopener noreferrer">Open / Silence</a>
+    </section>
+
+    <section class="telemetry-grid" aria-label="Live system telemetry">
+      <article class="stat-card" id="stat-host">
+        <div class="stat-label">Host Health</div>
+        <div class="stat-value" id="val-host">--</div>
+        <div class="stat-sub" id="sub-host">Temp &amp; load</div>
+      </article>
+
+      <article class="stat-card" id="stat-resources">
+        <div class="stat-label">Memory &amp; Disk</div>
+        <div class="stat-value" id="val-resources">--</div>
+        <div class="stat-sub" id="sub-resources">RAM / Root disk</div>
+      </article>
+
+      <article class="stat-card" id="stat-isp">
+        <div class="stat-label">ISP Speed</div>
+        <div class="stat-value" id="val-isp">--</div>
+        <div class="stat-sub" id="sub-isp">ISP speedtest</div>
+      </article>
+
+      <article class="stat-card" id="stat-net">
+        <div class="stat-label" id="label-net">Connectivity</div>
+        <div class="stat-value" id="val-net">--</div>
+        <div class="stat-sub" id="sub-net">WAN reachability</div>
+      </article>
+
+      <article class="stat-card" id="stat-lan">
+        <div class="stat-label">LAN Devices</div>
+        <div class="stat-value" id="val-lan">--</div>
+        <div class="stat-sub" id="sub-lan">ARP scan</div>
+      </article>
+
+      <article class="stat-card" id="stat-uptime">
+        <div class="stat-label">Uptime</div>
+        <div class="stat-value" id="val-uptime">--</div>
+        <div class="stat-sub" id="sub-uptime">Last update --</div>
+      </article>
+    </section>
+
+    <main id="sections-root"></main>
+
+    <footer class="footer">
+      <span id="vm-status">Connecting to VictoriaMetrics...</span>
+      <span id="clock"></span>
+    </footer>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

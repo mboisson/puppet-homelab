@@ -1,0 +1,15 @@
+<%-
+  require 'json'
+
+  shared_hubs = @shared_hubitat_hubs || {}
+  merged = {}
+  (@enabled_hubitat_logs || {}).each do |name, cfg|
+    base = shared_hubs[name] || {}
+    merged[name] = {
+      'url'      => cfg['url'] || base['url'],
+      'username' => cfg['username'] || base['username'],
+      'password' => cfg['password'] || base['password'],
+    }.compact
+  end
+-%>
+<%= JSON.pretty_generate(merged) %>

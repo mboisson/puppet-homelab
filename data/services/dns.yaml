@@ -1,0 +1,31 @@
+---
+# Local DNS ad-blocker & DNSSEC/SSHFP resolver (AdGuard Home + Unbound).
+homelab::dns::version: 'v1.0.3'
+homelab::dns::dns_port: 53
+homelab::dns::web_port: 3080
+homelab::dns::local_host: 'dns'
+homelab::dns::unbound_port: 5335
+homelab::dns::admin_user: 'admin'
+homelab::dns::admin_password_hash: ~
+homelab::dns::querylog_days: 14
+homelab::dns::report_enabled: false
+homelab::dns::report_schedule: 'Sun *-*-* 09:00:00'
+homelab::dns::report_period_days: 7
+homelab::dns::report_top_n: 25
+homelab::dns::stats_exporter_enabled: true
+homelab::dns::stats_exporter_interval: '1min'
+homelab::dns::stats_exporter_top_n: 15
+homelab::dns::allowed_cidrs: []
+homelab::dns::blocklists:
+  - name: 'AdGuard DNS filter'
+    url: 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt'
+    enabled: true
+  - name: 'HaGeZi Multi NORMAL (low false-positive ads & trackers)'
+    url: 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/multi.txt'
+    enabled: true
+homelab::dns::allowlist_domains: []
+homelab::dns::custom_rules: []
+homelab::dns::bypass_clients: []
+homelab::dns::split_dns_enabled: true
+homelab::dns::local_ip: ~
+homelab::dns::rewrites: []

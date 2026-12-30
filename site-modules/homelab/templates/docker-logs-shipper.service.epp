@@ -1,0 +1,27 @@
+<%- |
+  String[1] $shipper_bin,
+  String[1] $state_dir,
+| -%>
+# Managed by Puppet (homelab::victorialogs)
+[Unit]
+Description=Homelab Docker container log shipper to VictoriaLogs
+After=docker.service victorialogs.service
+Requires=docker.service
+Wants=victorialogs.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 <%= $shipper_bin %>
+Restart=always
+RestartSec=10s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=<%= $state_dir %>
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+<%- |
+  String[1] $shipper_bin,
+| -%>
+# Managed by Puppet (homelab::victorialogs)
+[Unit]
+Description=Hubitat live logsocket shipper to VictoriaLogs (%i)
+After=network-online.target victorialogs.service
+Wants=network-online.target victorialogs.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 <%= $shipper_bin %> %i
+Restart=always
+RestartSec=10s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

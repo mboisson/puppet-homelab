@@ -1,0 +1,43 @@
+---
+# Hubitat Elevation inventory, Prometheus exporter (hubitat2prom), and daily
+# Git config exporter. Override repo_url / config_repo_url to use any fork.
+
+# Shared Hubitat hub inventory reused by nightly Restic backups, daily Git
+# config export, VictoriaLogs live log shipper, and Caddy reverse proxy.
+# Per-hub optional flags (all default true): backup_enabled, export_enabled,
+# logs_enabled, proxy_enabled, remote_enabled, plus local_host & export_branch.
+# Put Hub Login Security username/password under homelab::hubitat_hubs in secrets.eyaml.
+homelab::hubitat_hubs: {}
+
+# hubitat2prom scrapers (set repo_url and instances in your site config)
+homelab::hubitat2prom::repo_url: ~
+homelab::hubitat2prom::repo_branch: 'main'
+homelab::hubitat2prom::install_dir: '/opt/hubitat2prom'
+homelab::hubitat2prom::config_repo_url: ~
+homelab::hubitat2prom::config_repo_branch: 'main'
+homelab::hubitat2prom::config_repo_dir: '/opt/hubitat2prometheus'
+homelab::hubitat2prom::config_deploy_key_path: '/etc/hubitat2prom/deploy_key'
+homelab::hubitat2prom::config_deploy_key_content: ~
+homelab::hubitat2prom::config_autodeploy: false
+homelab::hubitat2prom::config_sync_interval: '5min'
+homelab::hubitat2prom::runtime_dir: '/opt/hubitat2prom-runtime'
+homelab::hubitat2prom::bind_addr: '127.0.0.1'
+homelab::hubitat2prom::workers: 2
+homelab::hubitat2prom::instances: {}
+
+# Hubitat -> Git config/code exporter
+homelab::hubitat_export::run_schedule: '*-*-* 03:00:00'
+homelab::hubitat_export::repo_url: ~
+homelab::hubitat_export::repo_branch: 'main'
+homelab::hubitat_export::deploy_key_path: '/etc/homelab/hubitat-export/deploy_key'
+homelab::hubitat_export::deploy_key_content: ~
+homelab::hubitat_export::git_author_name: 'Homelab Hubitat Exporter'
+homelab::hubitat_export::git_author_email: "homelab@%{lookup('homelab::local_domain')}"
+homelab::hubitat_export::export_apps_code: true
+homelab::hubitat_export::export_drivers_code: true
+homelab::hubitat_export::export_installed_apps: true
+homelab::hubitat_export::export_devices: true
+homelab::hubitat_export::export_hub_details: true
+homelab::hubitat_export::redact_secrets: true
+homelab::hubitat_export::max_age_hours: 36
+homelab::hubitat_export::hubs: {}

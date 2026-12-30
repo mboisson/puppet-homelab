@@ -1,0 +1,15 @@
+<%- require 'json' -%>
+<%= JSON.pretty_generate({
+  'url'                  => "http://127.0.0.1:#{@port}",
+  'db_path'              => "#{@data_dir}/homebox.db",
+  'env_file'             => @env_file,
+  'compose_file'         => @compose_file,
+  'allow_registration'   => @allow_registration,
+  'admin_name'           => @admin_name,
+  'admin_email'          => @effective_admin_email,
+  'admin_password'       => @admin_password,
+  'currency'             => @currency.to_s.upcase,
+  'pushover_enabled'     => @pushover_ready,
+  'pushover_user_key'    => @pushover_ready ? @pushover_user_key : nil,
+  'pushover_api_token'   => @pushover_ready ? @pushover_api_token : nil,
+}) %>

@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Homelab Alertmanager</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-hover: #26354d;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    }
+    :root[data-theme="light"] {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-hover: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #0284c7;
+      --ok: #16a34a;
+      --warn: #d97706;
+      --bad: #dc2626;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 18px 48px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), #6366f1);
+      color: #fff;
+      font-weight: 700;
+      font-size: 18px;
+      display: grid;
+      place-items: center;
+    }
+    h1 { margin: 0; font-size: 1.25rem; }
+    .subtitle { color: var(--muted); font-size: 0.85rem; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    input[type="search"], input[type="text"], select, textarea {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font: inherit;
+      font-size: 0.9rem;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: -1px;
+    }
+    button {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font: inherit;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    button:hover { background: var(--surface-hover); }
+    button.primary {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    button.danger {
+      color: var(--bad);
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+    }
+    .stat-label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-val { font-size: 1.5rem; font-weight: 700; margin-top: 2px; }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+    }
+    .tab-group { display: flex; gap: 6px; }
+    .tab {
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .tab.active {
+      background: var(--surface);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+    }
+    .card.sev-critical { border-left-color: var(--bad); }
+    .card.sev-warning { border-left-color: var(--warn); }
+    .card.sev-info { border-left-color: var(--accent); }
+    .card.state-suppressed { opacity: 0.72; }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .card-title {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 1rem;
+    }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--muted);
+    }
+    .pill.critical { background: rgba(239, 68, 68, 0.18); color: var(--bad); }
+    .pill.warning { background: rgba(245, 158, 11, 0.18); color: var(--warn); }
+    .pill.info { background: rgba(56, 189, 248, 0.18); color: var(--accent); }
+    .pill.ok { background: rgba(34, 197, 94, 0.18); color: var(--ok); }
+    .meta { color: var(--muted); font-size: 0.83rem; margin-bottom: 8px; }
+    .annotation { margin: 4px 0; font-size: 0.92rem; white-space: pre-wrap; }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .chip {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .empty {
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+    }
+    .error-banner {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: var(--bad);
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      display: none;
+    }
+    .hidden { display: none !important; }
+    pre.status-pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      overflow-x: auto;
+      font-size: 0.84rem;
+      color: var(--text);
+    }
+    dialog {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      max-width: 620px;
+      width: calc(100% - 24px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+    dialog::backdrop { background: rgba(15, 23, 42, 0.72); }
+    .form-row { margin-bottom: 12px; }
+    .form-row label { display: block; font-size: 0.84rem; color: var(--muted); margin-bottom: 4px; }
+    .form-row input, .form-row textarea { width: 100%; }
+    .duration-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .matcher-row {
+      display: grid;
+      grid-template-columns: 1fr 72px 1.2fr 36px;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">!</div>
+        <div>
+          <h1>Homelab Alertmanager</h1>
+          <div class="subtitle" id="status-line">Connecting to Alertmanager API…</div>
+        </div>
+      </div>
+      <div class="controls">
+        <input id="filter-input" type="search" placeholder="Filter alerts / labels…">
+        <button id="new-silence-btn" class="primary" type="button">+ Silence</button>
+        <button id="refresh-btn" type="button">Refresh</button>
+        <button id="theme-btn" type="button">Theme</button>
+      </div>
+    </header>
+
+    <div class="error-banner" id="error-banner"></div>
+
+    <section class="stats">
+      <div class="stat"><div class="stat-label">Active Alerts</div><div class="stat-val" id="cnt-active">--</div></div>
+      <div class="stat"><div class="stat-label">Critical</div><div class="stat-val" id="cnt-crit" style="color:var(--bad)">--</div></div>
+      <div class="stat"><div class="stat-label">Warning</div><div class="stat-val" id="cnt-warn" style="color:var(--warn)">--</div></div>
+      <div class="stat"><div class="stat-label">Silenced</div><div class="stat-val" id="cnt-silenced">--</div></div>
+      <div class="stat"><div class="stat-label">Active Silences</div><div class="stat-val" id="cnt-silences">--</div></div>
+    </section>
+
+    <nav class="tabs">
+      <div class="tab-group">
+        <button class="tab active" data-tab="alerts" type="button">Alerts</button>
+        <button class="tab" data-tab="silences" type="button">Silences</button>
+        <button class="tab" data-tab="status" type="button">Status</button>
+      </div>
+      <div>
+        <label class="checkbox-label" id="toggle-suppressed-wrap">
+          <input type="checkbox" id="show-suppressed"> Show silenced / inhibited
+        </label>
+        <label class="checkbox-label hidden" id="toggle-expired-wrap">
+          <input type="checkbox" id="show-expired"> Show expired silences
+        </label>
+      </div>
+    </nav>
+
+    <main>
+      <section id="panel-alerts" class="list"></section>
+      <section id="panel-silences" class="list hidden"></section>
+      <section id="panel-status" class="hidden"></section>
+    </main>
+  </div>
+
+  <dialog id="silence-dialog">
+    <h2 style="margin:0 0 14px;font-size:1.1rem">Create Silence</h2>
+    <form id="silence-form">
+      <div class="form-row">
+        <label>Duration</label>
+        <div class="duration-btns" id="duration-btns">
+          <button type="button" data-mins="60">1h</button>
+          <button type="button" data-mins="240">4h</button>
+          <button type="button" data-mins="1440">24h</button>
+          <button type="button" data-mins="10080">7d</button>
+          <button type="button" data-mins="43200">30d</button>
+        </div>
+        <input id="sil-hours" type="text" value="24" aria-label="Duration in hours" placeholder="Hours (e.g. 24)">
+      </div>
+      <div class="form-row">
+        <label>Matchers</label>
+        <div id="matchers-container"></div>
+        <button type="button" id="add-matcher-btn" style="margin-top:4px">+ Add Matcher</button>
+      </div>
+      <div class="form-row">
+        <label for="sil-creator">Created By</label>
+        <input id="sil-creator" type="text" required value="admin">
+      </div>
+      <div class="form-row">
+        <label for="sil-comment">Comment</label>
+        <textarea id="sil-comment" rows="2" required placeholder="Reason for silencing"></textarea>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="cancel-silence-btn">Cancel</button>
+        <button type="submit" class="primary">Create Silence</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const state = { alerts: [], silences: [], status: null, tab: 'alerts' };
+    const SEV_ORDER = { critical: 0, warning: 1, info: 2 };
+
+    function el(tag, attrs = {}, children = []) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === 'class') node.className = v;
+        else if (k === 'text') node.textContent = v;
+        else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+        else node.setAttribute(k, v);
+      }
+      for (const c of children) {
+        if (typeof c === 'string') node.appendChild(document.createTextNode(c));
+        else if (c) node.appendChild(c);
+      }
+      return node;
+    }
+
+    function relTime(iso) {
+      if (!iso) return '';
+      const ms = Date.now() - Date.parse(iso);
+      const abs = Math.abs(ms);
+      const mins = Math.round(abs / 60000);
+      let txt;
+      if (mins < 1) txt = '<1m';
+      else if (mins < 60) txt = `${mins}m`;
+      else if (mins < 1440) txt = `${Math.floor(mins / 60)}h ${mins % 60}m`;
+      else txt = `${Math.floor(mins / 1440)}d ${Math.floor((mins % 1440) / 60)}h`;
+      return ms >= 0 ? `${txt} ago` : `in ${txt}`;
+    }
+
+    function showError(msg) {
+      const b = document.getElementById('error-banner');
+      if (!msg) { b.style.display = 'none'; b.textContent = ''; return; }
+      b.style.display = 'block';
+      b.textContent = msg;
+    }
+
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      localStorage.setItem('am_theme', theme);
+    }
+    applyTheme(localStorage.getItem('am_theme') || 'dark');
+    document.getElementById('theme-btn').addEventListener('click', () => {
+      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+      applyTheme(cur === 'dark' ? 'light' : 'dark');
+    });
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, opts);
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new Error(`${res.status} ${res.statusText}${body ? ': ' + body : ''}`);
+      }
+      const ct = res.headers.get('content-type') || '';
+      return ct.includes('application/json') ? res.json() : res.text();
+    }
+
+    async function refresh() {
+      showError('');
+      try {
+        const [alerts, silences, status] = await Promise.all([
+          api('/api/v2/alerts?silenced=true&inhibited=true&active=true'),
+          api('/api/v2/silences'),
+          api('/api/v2/status'),
+        ]);
+        state.alerts = alerts;
+        state.silences = silences;
+        state.status = status;
+        render();
+      } catch (err) {
+        showError(`Failed to query Alertmanager API: ${err.message}`);
+      }
+    }
+
+    function render() {
+      const ver = state.status?.versionInfo?.version || '?';
+      const up = state.status?.uptime ? relTime(state.status.uptime) : '';
+      document.getElementById('status-line').textContent =
+        `Alertmanager v${ver}${up ? ' · started ' + up : ''} · updated ${new Date().toLocaleTimeString()}`;
+
+      const active = state.alerts.filter(a => a.status?.state === 'active');
+      const suppressed = state.alerts.filter(a => a.status?.state !== 'active');
+      const crit = active.filter(a => a.labels?.severity === 'critical').length;
+      const warn = active.filter(a => a.labels?.severity === 'warning').length;
+      const activeSil = state.silences.filter(s => s.status?.state === 'active' || s.status?.state === 'pending');
+
+      document.getElementById('cnt-active').textContent = active.length;
+      document.getElementById('cnt-crit').textContent = crit;
+      document.getElementById('cnt-warn').textContent = warn;
+      document.getElementById('cnt-silenced').textContent = suppressed.length;
+      document.getElementById('cnt-silences').textContent = activeSil.length;
+
+      renderAlerts();
+      renderSilences();
+      renderStatus();
+    }
+
+    function renderAlerts() {
+      const panel = document.getElementById('panel-alerts');
+      panel.innerHTML = '';
+      const q = document.getElementById('filter-input').value.trim().toLowerCase();
+      const showSup = document.getElementById('show-suppressed').checked;
+
+      let items = state.alerts.filter(a => showSup || a.status?.state === 'active');
+      if (q) {
+        items = items.filter(a => JSON.stringify(a.labels).toLowerCase().includes(q)
+          || JSON.stringify(a.annotations || {}).toLowerCase().includes(q));
+      }
+      items.sort((a, b) => {
+        const sa = SEV_ORDER[a.labels?.severity] ?? 9;
+        const sb = SEV_ORDER[b.labels?.severity] ?? 9;
+        if (sa !== sb) return sa - sb;
+        return Date.parse(b.startsAt || 0) - Date.parse(a.startsAt || 0);
+      });
+
+      if (!items.length) {
+        panel.appendChild(el('div', { class: 'empty', text: 'All clear — no matching alerts firing.' }));
+        return;
+      }
+
+      for (const a of items) {
+        const sev = a.labels?.severity || 'info';
+        const st = a.status?.state || 'active';
+        const name = a.labels?.alertname || 'Alert';
+        const summary = a.annotations?.summary || '';
+        const desc = a.annotations?.description || '';
+        const chips = Object.entries(a.labels || {})
+          .sort(([k1], [k2]) => k1.localeCompare(k2))
+          .map(([k, v]) => el('span', { class: 'chip', text: `${k}=${v}` }));
+
+        const silBtn = el('button', {
+          type: 'button',
+          text: 'Silence',
+          onclick: () => openSilenceModal(a.labels || {}),
+        });
+
+        panel.appendChild(el('article', { class: `card sev-${sev} state-${st}` }, [
+          el('div', { class: 'card-head' }, [
+            el('div', { class: 'card-title' }, [
+              document.createTextNode(name),
+              el('span', { class: `pill ${sev}`, text: sev }),
+              st !== 'active' ? el('span', { class: 'pill', text: st }) : null,
+            ]),
+            silBtn,
+          ]),
+          el('div', {
+            class: 'meta',
+            text: `Started ${relTime(a.startsAt)} (${new Date(a.startsAt).toLocaleString()})`,
+          }),
+          summary ? el('div', { class: 'annotation', text: summary }) : null,
+          desc && desc !== summary ? el('div', { class: 'annotation', style: 'color:var(--muted)', text: desc }) : null,
+          el('div', { class: 'chips' }, chips),
+        ]));
+      }
+    }
+
+    function renderSilences() {
+      const panel = document.getElementById('panel-silences');
+      panel.innerHTML = '';
+      const q = document.getElementById('filter-input').value.trim().toLowerCase();
+      const showExp = document.getElementById('show-expired').checked;
+
+      let items = state.silences.filter(s => showExp || s.status?.state !== 'expired');
+      if (q) {
+        items = items.filter(s => JSON.stringify(s).toLowerCase().includes(q));
+      }
+      items.sort((a, b) => Date.parse(b.startsAt || 0) - Date.parse(a.startsAt || 0));
+
+      if (!items.length) {
+        panel.appendChild(el('div', { class: 'empty', text: 'No matching silences.' }));
+        return;
+      }
+
+      for (const s of items) {
+        const st = s.status?.state || 'active';
+        const chips = (s.matchers || []).map(m => {
+          const op = (m.isEqual === false ? '!' : '') + (m.isRegex ? '~' : '=');
+          const sym = op === '=' ? '=' : op === '~' ? '=~' : op === '!' ? '!=' : '!~';
+          return el('span', { class: 'chip', text: `${m.name}${sym}"${m.value}"` });
+        });
+        const expireBtn = st !== 'expired' ? el('button', {
+          type: 'button',
+          class: 'danger',
+          text: 'Expire',
+          onclick: async () => {
+            try {
+              await api(`/api/v2/silence/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+              await refresh();
+            } catch (err) {
+              showError(`Failed to expire silence: ${err.message}`);
+            }
+          },
+        }) : null;
+
+        panel.appendChild(el('article', { class: `card state-${st === 'expired' ? 'suppressed' : 'active'}` }, [
+          el('div', { class: 'card-head' }, [
+            el('div', { class: 'card-title' }, [
+              document.createTextNode(s.comment || '(no comment)'),
+              el('span', { class: `pill ${st === 'active' ? 'ok' : ''}`, text: st }),
+            ]),
+            expireBtn,
+          ]),
+          el('div', {
+            class: 'meta',
+            text: `By ${s.createdBy || '?'} · ends ${relTime(s.endsAt)} (${new Date(s.endsAt).toLocaleString()})`,
+          }),
+          el('div', { class: 'chips' }, chips),
+        ]));
+      }
+    }
+
+    function renderStatus() {
+      const panel = document.getElementById('panel-status');
+      panel.innerHTML = '';
+      if (!state.status) return;
+      const cfgText = state.status.config?.original || '';
+      const info = {
+        versionInfo: state.status.versionInfo,
+        uptime: state.status.uptime,
+        cluster: state.status.cluster,
+      };
+      panel.appendChild(el('pre', { class: 'status-pre', text: JSON.stringify(info, null, 2) }));
+      if (cfgText) {
+        panel.appendChild(el('pre', { class: 'status-pre', text: cfgText }));
+      }
+    }
+
+    function addMatcherRow(name = '', op = '=', value = '') {
+      const row = el('div', { class: 'matcher-row' });
+      const nIn = el('input', { type: 'text', placeholder: 'label', value: name, required: 'required' });
+      const opSel = el('select');
+      for (const o of ['=', '!=', '=~', '!~']) {
+        const opt = el('option', { value: o, text: o });
+        if (o === op) opt.selected = true;
+        opSel.appendChild(opt);
+      }
+      const vIn = el('input', { type: 'text', placeholder: 'value', value: value, required: 'required' });
+      const rmBtn = el('button', { type: 'button', text: '×', onclick: () => row.remove() });
+      row.append(nIn, opSel, vIn, rmBtn);
+      document.getElementById('matchers-container').appendChild(row);
+    }
+
+    function openSilenceModal(labels = {}) {
+      const box = document.getElementById('matchers-container');
+      box.innerHTML = '';
+      const entries = Object.entries(labels);
+      if (entries.length) {
+        for (const [k, v] of entries) addMatcherRow(k, '=', v);
+      } else {
+        addMatcherRow('alertname', '=', '');
+      }
+      document.getElementById('sil-creator').value = localStorage.getItem('am_creator') || 'admin';
+      document.getElementById('sil-comment').value = '';
+      document.getElementById('silence-dialog').showModal();
+    }
+
+    document.getElementById('new-silence-btn').addEventListener('click', () => openSilenceModal({}));
+    document.getElementById('add-matcher-btn').addEventListener('click', () => addMatcherRow());
+    document.getElementById('cancel-silence-btn').addEventListener('click', () => {
+      document.getElementById('silence-dialog').close();
+    });
+    document.getElementById('duration-btns').addEventListener('click', (e) => {
+      const mins = Number(e.target.dataset?.mins);
+      if (mins) document.getElementById('sil-hours').value = String(mins / 60);
+    });
+
+    document.getElementById('silence-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const hours = Number(document.getElementById('sil-hours').value);
+      if (!Number.isFinite(hours) || hours <= 0) {
+        showError('Duration must be a positive number of hours.');
+        return;
+      }
+      const matchers = [];
+      for (const row of document.querySelectorAll('#matchers-container .matcher-row')) {
+        const inputs = row.querySelectorAll('input, select');
+        const name = inputs[0].value.trim();
+        const op = inputs[1].value;
+        const value = inputs[2].value.trim();
+        if (!name) continue;
+        matchers.push({
+          name,
+          value,
+          isRegex: op.includes('~'),
+          isEqual: !op.startsWith('!'),
+        });
+      }
+      if (!matchers.length) {
+        showError('Add at least one matcher.');
+        return;
+      }
+      const creator = document.getElementById('sil-creator').value.trim() || 'admin';
+      const comment = document.getElementById('sil-comment').value.trim();
+      localStorage.setItem('am_creator', creator);
+      const now = new Date();
+      const end = new Date(now.getTime() + hours * 3600 * 1000);
+      try {
+        await api('/api/v2/silences', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            matchers,
+            startsAt: now.toISOString(),
+            endsAt: end.toISOString(),
+            createdBy: creator,
+            comment,
+          }),
+        });
+        document.getElementById('silence-dialog').close();
+        await refresh();
+      } catch (err) {
+        showError(`Failed to create silence: ${err.message}`);
+      }
+    });
+
+    for (const btn of document.querySelectorAll('.tab')) {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.tab;
+        for (const b of document.querySelectorAll('.tab')) b.classList.toggle('active', b === btn);
+        document.getElementById('panel-alerts').classList.toggle('hidden', state.tab !== 'alerts');
+        document.getElementById('panel-silences').classList.toggle('hidden', state.tab !== 'silences');
+        document.getElementById('panel-status').classList.toggle('hidden', state.tab !== 'status');
+        document.getElementById('toggle-suppressed-wrap').classList.toggle('hidden', state.tab !== 'alerts');
+        document.getElementById('toggle-expired-wrap').classList.toggle('hidden', state.tab !== 'silences');
+      });
+    }
+
+    document.getElementById('filter-input').addEventListener('input', render);
+    document.getElementById('show-suppressed').addEventListener('change', renderAlerts);
+    document.getElementById('show-expired').addEventListener('change', renderSilences);
+    document.getElementById('refresh-btn').addEventListener('click', refresh);
+
+    refresh();
+    setInterval(refresh, 30000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+---
+# Docker Engine (bounded JSON log rotation + live-restore across upgrades).
+homelab::docker::live_restore: true
+homelab::docker::log_max_size: '10m'
+homelab::docker::log_max_file: '3'

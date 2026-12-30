@@ -1,0 +1,34 @@
+<%-
+  require 'json'
+
+  shared_hubs = @shared_hubitat_hubs || {}
+  merged_hubs = {}
+  (@enabled_hubs || {}).each do |name, cfg|
+    base = shared_hubs[name] || {}
+    merged_hubs[name] = {
+      'url'             => cfg['url'] || base['url'],
+      'branch'          => cfg['branch'] || cfg['export_branch'] || name,
+      'username'        => cfg['username'] || base['username'],
+      'password'        => cfg['password'] || base['password'],
+      'timeout_seconds' => cfg['timeout_seconds'] || base['timeout_seconds'] || 30,
+      'insecure_tls'    => cfg.key?('insecure_tls') ? cfg['insecure_tls'] : (base['insecure_tls'] || false),
+    }.compact
+  end
+-%>
+<%= JSON.pretty_generate({
+  'repo_url'              => @repo_url,
+  'repo_branch'           => @repo_branch,
+  'repo_dir'              => @repo_dir,
+  'deploy_key_path'       => @deploy_key_path,
+  'known_hosts_file'      => @known_hosts_file,
+  'status_file'           => @status_file,
+  'git_author_name'       => @git_author_name,
+  'git_author_email'      => @git_author_email,
+  'export_apps_code'      => @export_apps_code,
+  'export_drivers_code'   => @export_drivers_code,
+  'export_installed_apps' => @export_installed_apps,
+  'export_devices'        => @export_devices,
+  'export_hub_details'    => @export_hub_details,
+  'redact_secrets'        => @redact_secrets,
+  'hubs'                  => merged_hubs,
+}) %>

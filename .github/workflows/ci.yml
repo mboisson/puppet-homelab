@@ -1,0 +1,45 @@
+name: Validate
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Puppet, YAML, Eyaml, Scripts & Docs
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install OpenVox 8 and daemon config validators
+        run: |
+          curl -fsSL https://apt.voxpupuli.org/openvox8-release-ubuntu24.04.deb -o /tmp/openvox8.deb
+          sudo dpkg -i /tmp/openvox8.deb
+          curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+            | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+          curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+            | sudo tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y \
+            openvox-agent \
+            shellcheck \
+            python3-yaml \
+            caddy \
+            prometheus-alertmanager \
+            prometheus-blackbox-exporter \
+            unbound
+
+      - name: Run repository validation suite
+        run: ./scripts/validate.sh
+
+      - name: Compile full Puppet catalog & validate rendered daemon configs
+        run: ./scripts/ci-compile-catalog.sh

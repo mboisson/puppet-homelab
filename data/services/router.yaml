@@ -1,0 +1,24 @@
+---
+# Router integration over key-only LAN SSH (AsusWRT provider).
+# Enable in homelab.yaml (homelab::router::enabled: true) and set host,
+# ssh_user, ssh_host_key, and encrypted ssh_key_content in your site config.
+homelab::router::host: '192.168.1.1'
+homelab::router::local_host: 'router'
+homelab::router::ssh_port: 22
+homelab::router::ssh_user: 'admin'
+homelab::router::ssh_key_path: '/etc/homelab/router_ssh_key'
+homelab::router::ssh_key_content: ~
+homelab::router::ssh_host_key: ~
+homelab::router::use_forced_command: true
+homelab::router::enable_stats: true
+homelab::router::stats_interval: '1min'
+homelab::router::enable_backup: true
+homelab::router::enable_audit: true
+homelab::router::enable_lan_watch_leases: true
+homelab::router::allowed_vserver_ports: []
+homelab::router::tracked_ifaces:
+  - 'br0'
+  - 'tun21'
+  - 'wgs1'
+homelab::router::alert_temp_celsius: 85
+homelab::router::expected_aimesh_nodes: 0

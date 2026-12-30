@@ -1,0 +1,14 @@
+<%- require 'json' -%>
+<%= JSON.pretty_generate({
+  'host'                    => @host,
+  'ssh_port'                => @ssh_port,
+  'ssh_user'                => @ssh_user,
+  'ssh_key_path'            => @ssh_key_path,
+  'known_hosts_path'        => @known_hosts,
+  'use_forced_command'      => @use_forced_command,
+  'enable_backup'           => @enable_backup,
+  'enable_audit'            => @enable_audit,
+  'enable_lan_watch_leases' => @enable_lan_watch_leases,
+  'allowed_vserver_ports'   => @allowed_vserver_ports,
+  'tracked_ifaces'          => @tracked_ifaces,
+}) %>

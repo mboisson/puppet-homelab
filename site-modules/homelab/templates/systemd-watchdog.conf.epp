@@ -1,0 +1,10 @@
+<%- |
+  String[1] $watchdog_sec,
+  String[1] $reboot_watchdog_sec,
+| -%>
+# Managed by Puppet (homelab::hardening)
+# Arms the Linux hardware watchdog so a kernel freeze or panic automatically
+# hard-reboots the mini PC instead of leaving it hung indefinitely.
+[Manager]
+RuntimeWatchdogSec=<%= $watchdog_sec %>
+RebootWatchdogSec=<%= $reboot_watchdog_sec %>

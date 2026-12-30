@@ -1,0 +1,782 @@
+<%- | String[1] $config_file | -%>
+#!/usr/bin/env python3
+"""End-to-end post-deploy smoke test for puppet-homelab.
+
+Reads Puppet-rendered expectations from <%= $config_file %> and verifies:
+  1. Systemd services, timers, and zero failed units
+  2. Docker containers
+  3. Local HTTP health endpoints
+  4. VictoriaMetrics active scrape targets
+  5. Local DNS (Unbound + AdGuard Home): DNSSEC AD bit, SERVFAIL on bogus
+     signatures, SSHFP passthrough, ad blocking, and split-DNS rewrites
+  6. Caddy local split-DNS HTTP routes & Portal read-only proxy boundaries
+  7. UFW + DOCKER-USER firewall enforcement
+  8. Backup status freshness
+  9. Exposed listening TCP ports audit
+ 10. Bluetooth dongle power management & firmware patch integrity
+"""
+
+import argparse
+import datetime
+import hashlib
+import http.client
+import json
+import os
+import pathlib
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+CONFIG_FILE = "<%= $config_file %>"
+
+
+class SmokeRunner:
+    def __init__(self, use_color: bool, json_mode: bool, skip_external: bool):
+        self.use_color = use_color and not json_mode
+        self.json_mode = json_mode
+        self.skip_external = skip_external
+        self.results = []
+        self.counts = {"PASS": 0, "WARN": 0, "FAIL": 0, "SKIP": 0}
+
+    def section(self, title: str):
+        if not self.json_mode:
+            if self.use_color:
+                print(f"\n\033[1;36m==> {title}\033[0m")
+            else:
+                print(f"\n==> {title}")
+
+    def record(self, category: str, name: str, status: str, detail: str = ""):
+        self.counts[status] += 1
+        self.results.append({
+            "category": category,
+            "name": name,
+            "status": status,
+            "detail": detail,
+        })
+        if self.json_mode:
+            return
+        colors = {
+            "PASS": "\033[32m",
+            "WARN": "\033[33m",
+            "FAIL": "\033[31m",
+            "SKIP": "\033[90m",
+        }
+        tag = f"[{status}]"
+        if self.use_color:
+            tag = f"{colors[status]}{tag}\033[0m"
+        suffix = f" — {detail}" if detail else ""
+        print(f"  {tag} {name}{suffix}")
+
+
+def run_cmd(cmd, timeout=10):
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+    except FileNotFoundError:
+        return 127, "", f"command not found: {cmd[0]}"
+    except subprocess.TimeoutExpired:
+        return 124, "", f"timed out after {timeout}s"
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+class _LocalHTTPSConnection(http.client.HTTPSConnection):
+    """Connect to 127.0.0.1:<port> while verifying TLS/SNI against the real vhost FQDN."""
+
+    def __init__(self, connect_host, port, sni_host, timeout=5, context=None):
+        super().__init__(sni_host, port=port, timeout=timeout, context=context)
+        self._connect_host = connect_host
+
+    def connect(self):
+        sock = socket.create_connection((self._connect_host, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _read_and_drain(resp, max_body_bytes=65536, max_drain_bytes=4 * 1024 * 1024):
+    """Read up to max_body_bytes for inspection, then drain remaining bytes up
+    to max_drain_bytes so servers do not log ECONNRESET/EPIPE on premature close."""
+    body = resp.read(max_body_bytes)
+    drained = len(body)
+    while drained < max_drain_bytes:
+        chunk = resp.read(65536)
+        if not chunk:
+            break
+        drained += len(chunk)
+    return body.decode("utf-8", errors="replace")
+
+
+def https_local_request(host, port, path, method="GET", timeout=5, max_body_bytes=65536):
+    conn = None
+    try:
+        ctx = ssl.create_default_context()
+        conn = _LocalHTTPSConnection("127.0.0.1", port, host, timeout=timeout, context=ctx)
+        conn.request(method, path, headers={"Host": host})
+        resp = conn.getresponse()
+        body = _read_and_drain(resp, max_body_bytes=max_body_bytes)
+        return resp.status, body, None
+    except Exception as exc:
+        return None, "", str(exc)
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def http_request(url, method="GET", headers=None, timeout=5, max_body_bytes=65536):
+    req = urllib.request.Request(url, method=method, headers=headers or {})
+    try:
+        with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
+            body = _read_and_drain(resp, max_body_bytes=max_body_bytes)
+            return resp.status, body, None
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = _read_and_drain(exc, max_body_bytes=max_body_bytes)
+        except Exception:
+            pass
+        return exc.code, body, None
+    except Exception as exc:
+        return None, "", str(exc)
+
+
+def check_systemd(runner: SmokeRunner, cfg: dict):
+    runner.section("1. Systemd Services, Timers & Failed Units")
+
+    rc, out, err = run_cmd(
+        ["systemctl", "--failed", "--no-legend", "--no-pager", "--plain"]
+    )
+    if rc != 0:
+        runner.record("systemd", "Zero failed systemd units", "FAIL", err or f"rc={rc}")
+    elif out:
+        units = [line.split()[0] for line in out.splitlines() if line.strip()]
+        runner.record(
+            "systemd",
+            "Zero failed systemd units",
+            "FAIL",
+            f"{len(units)} failed: {', '.join(units[:6])}",
+        )
+    else:
+        runner.record("systemd", "Zero failed systemd units", "PASS", "0 failed")
+
+    for unit in cfg.get("expected_services", []):
+        rc, out, _ = run_cmd(["systemctl", "is-active", unit])
+        if rc == 0 and out == "active":
+            runner.record("systemd", f"service {unit}", "PASS", "active")
+        else:
+            runner.record("systemd", f"service {unit}", "FAIL", out or f"rc={rc}")
+
+    for unit in cfg.get("expected_stopped", []):
+        rc, out, _ = run_cmd(["systemctl", "is-active", unit])
+        if out in ("inactive", "dead", "") and rc != 0:
+            runner.record("systemd", f"service {unit} (stopped)", "PASS", out or "inactive")
+        else:
+            runner.record(
+                "systemd",
+                f"service {unit} (stopped)",
+                "FAIL",
+                f"expected stopped, got {out}",
+            )
+
+    for timer in cfg.get("expected_timers", []):
+        rc, out, _ = run_cmd(["systemctl", "is-active", timer])
+        if rc == 0 and out == "active":
+            runner.record("systemd", f"timer {timer}", "PASS", "active")
+        else:
+            runner.record("systemd", f"timer {timer}", "FAIL", out or f"rc={rc}")
+
+
+def check_docker(runner: SmokeRunner, cfg: dict):
+    containers = cfg.get("docker_containers", [])
+    stopped_containers = cfg.get("expected_stopped_containers", [])
+    if not containers and not stopped_containers:
+        return
+    runner.section("2. Docker Containers")
+    for name in containers:
+        rc, out, err = run_cmd(
+            ["docker", "inspect", "--format", "{{.State.Status}}", name]
+        )
+        if rc == 0 and out == "running":
+            runner.record("docker", f"container {name}", "PASS", "running")
+        else:
+            runner.record("docker", f"container {name}", "FAIL", err or out or f"rc={rc}")
+    for name in stopped_containers:
+        rc, out, _ = run_cmd(
+            ["docker", "inspect", "--format", "{{.State.Status}}", name]
+        )
+        if rc != 0 or out != "running":
+            detail = "absent" if rc != 0 else out
+            runner.record("docker", f"container {name} (disabled)", "PASS", detail)
+        else:
+            runner.record(
+                "docker",
+                f"container {name} (disabled)",
+                "FAIL",
+                "expected stopped/removed, got running",
+            )
+
+
+def check_http_endpoints(runner: SmokeRunner, cfg: dict):
+    runner.section("3. Local Service HTTP Health")
+    for item in cfg.get("http_checks", []):
+        code, body, err = http_request(item["url"])
+        allowed = item.get("codes", [200])
+        if code is None:
+            runner.record("http", item["name"], "FAIL", err)
+            continue
+        if code not in allowed:
+            runner.record("http", item["name"], "FAIL", f"HTTP {code} (expected {allowed})")
+            continue
+        if "json_key" in item:
+            try:
+                data = json.loads(body)
+                got = data.get(item["json_key"])
+                if got != item["json_val"]:
+                    runner.record(
+                        "http",
+                        item["name"],
+                        "FAIL",
+                        f"HTTP {code}, {item['json_key']}={got!r}",
+                    )
+                    continue
+            except Exception as exc:
+                runner.record("http", item["name"], "FAIL", f"invalid JSON: {exc}")
+                continue
+        runner.record("http", item["name"], "PASS", f"HTTP {code}")
+
+
+def check_victoriametrics_targets(runner: SmokeRunner, cfg: dict):
+    runner.section("4. VictoriaMetrics Scrape Targets")
+    vm_port = cfg.get("vm_port", 8428)
+    url = f"http://127.0.0.1:{vm_port}/api/v1/targets"
+    code, body, err = http_request(url, max_body_bytes=1024 * 1024)
+    if code != 200:
+        runner.record("vm", "VictoriaMetrics /api/v1/targets", "FAIL", err or f"HTTP {code}")
+        return
+    try:
+        payload = json.loads(body)
+        targets = payload.get("data", {}).get("activeTargets", [])
+    except Exception as exc:
+        runner.record("vm", "VictoriaMetrics /api/v1/targets", "FAIL", f"JSON error: {exc}")
+        return
+
+    if not targets:
+        runner.record("vm", "Active scrape targets", "FAIL", "0 active targets")
+        return
+
+    up = [t for t in targets if t.get("health") == "up"]
+    down = [t for t in targets if t.get("health") != "up"]
+    if not down:
+        runner.record("vm", "All scrape targets UP", "PASS", f"{len(up)}/{len(targets)} UP")
+    else:
+        summary = ", ".join(
+            f"{t.get('labels', {}).get('job', '?')}:{t.get('labels', {}).get('instance', '?')}"
+            for t in down[:5]
+        )
+        runner.record(
+            "vm",
+            "Scrape targets UP",
+            "WARN" if runner.skip_external else "FAIL",
+            f"{len(up)}/{len(targets)} UP; DOWN: {summary}",
+        )
+
+
+def dig_query(port: int, name: str, rtype: str = "A", dnssec: bool = False):
+    cmd = ["dig", "@127.0.0.1", "-p", str(port), "+time=3", "+tries=1"]
+    if dnssec:
+        cmd.append("+dnssec")
+    cmd.extend([name, rtype])
+    rc, out, err = run_cmd(cmd, timeout=8)
+    status_m = re.search(r"status:\s*([A-Z]+)", out)
+    flags_m = re.search(r"flags:\s*([^;]+);", out)
+    rcode = status_m.group(1) if status_m else ""
+    flags = flags_m.group(1).split() if flags_m else []
+    answers = []
+    in_ans = False
+    for line in out.splitlines():
+        if line.startswith(";; ANSWER SECTION:"):
+            in_ans = True
+            continue
+        if in_ans:
+            if not line.strip() or line.startswith(";;"):
+                in_ans = False
+                continue
+            parts = line.split()
+            if len(parts) >= 5:
+                answers.append((parts[3], " ".join(parts[4:])))
+    if rc != 0 and not err:
+        for line in out.splitlines():
+            if line.startswith(";;") and ("timed out" in line or "no servers" in line or "communications error" in line):
+                err = line.lstrip("; ").strip()
+                break
+        if not err:
+            err = f"dig rc={rc}"
+    return rc, rcode, flags, answers, err
+
+
+def check_dns(runner: SmokeRunner, cfg: dict):
+    dns = cfg.get("dns", {})
+    if not dns.get("enabled"):
+        return
+    runner.section("5. Local DNS, DNSSEC, SSHFP, Ad-Blocking & Split-DNS")
+
+    if not shutil.which("dig"):
+        runner.record("dns", "dig binary available", "FAIL", "bind9-dnsutils not installed")
+        return
+
+    dns_port = int(dns.get("dns_port", 53))
+    unbound_port = int(dns.get("unbound_port", 5335))
+
+    if runner.skip_external:
+        runner.record("dns", "External DNSSEC / SSHFP / ad-block probes", "SKIP", "--skip-external")
+    else:
+        # Unbound direct DNSSEC check
+        rc, rcode, flags, _, err = dig_query(unbound_port, "cloudflare.com", "A", dnssec=True)
+        if rc == 0 and rcode == "NOERROR" and "ad" in flags:
+            runner.record("dns", f"Unbound (:{unbound_port}) DNSSEC AD bit", "PASS", "NOERROR + ad")
+        else:
+            runner.record("dns", f"Unbound (:{unbound_port}) DNSSEC AD bit", "FAIL", err or f"rcode={rcode} flags={flags}")
+
+        # AdGuard Home DNSSEC valid check
+        rc, rcode, flags, _, err = dig_query(dns_port, "cloudflare.com", "A", dnssec=True)
+        if rc == 0 and rcode == "NOERROR" and "ad" in flags:
+            runner.record("dns", f"AdGuard Home (:{dns_port}) DNSSEC AD bit", "PASS", "NOERROR + ad")
+        else:
+            runner.record("dns", f"AdGuard Home (:{dns_port}) DNSSEC AD bit", "FAIL", err or f"rcode={rcode} flags={flags}")
+
+        # Bogus DNSSEC rejection check
+        rc, rcode, _, _, err = dig_query(dns_port, "dnssec-failed.org", "A", dnssec=True)
+        if rc == 0 and rcode == "SERVFAIL":
+            runner.record("dns", "DNSSEC rejects bogus signature (dnssec-failed.org)", "PASS", "SERVFAIL")
+        else:
+            runner.record("dns", "DNSSEC rejects bogus signature (dnssec-failed.org)", "FAIL", err or f"rcode={rcode}")
+
+        # SSHFP query passthrough check
+        rc, rcode, flags, _, err = dig_query(dns_port, "cloudflare.com", "SSHFP", dnssec=True)
+        if rc == 0 and rcode == "NOERROR" and "ad" in flags:
+            runner.record("dns", "SSHFP (RR 44) + DNSSEC passthrough", "PASS", "NOERROR + ad")
+        else:
+            runner.record("dns", "SSHFP (RR 44) + DNSSEC passthrough", "FAIL", err or f"rcode={rcode} flags={flags}")
+
+        # Ad-blocking check
+        rc, rcode, _, answers, err = dig_query(dns_port, "doubleclick.net", "A", dnssec=False)
+        a_records = [val for rt, val in answers if rt == "A"]
+        if rc == 0 and ("0.0.0.0" in a_records or rcode == "NXDOMAIN"):
+            runner.record("dns", "Ad-blocking (doubleclick.net)", "PASS", f"blocked ({a_records or rcode})")
+        else:
+            runner.record(
+                "dns",
+                "Ad-blocking (doubleclick.net)",
+                "WARN",
+                f"not blocked yet (answers={a_records or rcode}; blocklists may still be fetching)",
+            )
+
+    # Split-DNS rewrite checks
+    expected_ip = dns.get("expected_local_ip")
+    if dns.get("split_dns_enabled") and expected_ip:
+        routes = cfg.get("local_routes", [])
+        mismatches = []
+        for route in routes:
+            host = route["host"]
+            rc, rcode, _, answers, err = dig_query(dns_port, host, "A", dnssec=False)
+            a_records = [val for rt, val in answers if rt == "A"]
+            if rc != 0 or expected_ip not in a_records:
+                mismatches.append(f"{host}->{a_records or rcode or err}")
+        if not mismatches:
+            runner.record(
+                "dns",
+                f"Split-DNS rewrites ({len(routes)} hosts -> {expected_ip})",
+                "PASS",
+                "all resolved",
+            )
+        else:
+            runner.record(
+                "dns",
+                "Split-DNS rewrites",
+                "FAIL",
+                ", ".join(mismatches[:5]),
+            )
+
+
+def check_caddy_and_portal(runner: SmokeRunner, cfg: dict):
+    if not cfg.get("caddy_local_access"):
+        return
+    runner.section("6. Caddy Split-DNS Routes & Portal Proxy")
+    http_port = int(cfg.get("caddy_http_port", 80))
+    local_tls = bool(cfg.get("caddy_local_tls", False))
+    https_port = int(cfg.get("caddy_https_port", 443))
+    scheme = "https" if local_tls else "http"
+
+    if local_tls:
+        cert_path = cfg.get("caddy_tls_cert") or ""
+        if cert_path and os.path.isfile(cert_path):
+            rc, out, err = run_cmd(["openssl", "x509", "-in", cert_path, "-noout", "-enddate"])
+            if rc == 0 and "=" in out:
+                end_str = out.split("=", 1)[1].strip()
+                try:
+                    exp = datetime.datetime.strptime(end_str, "%b %d %H:%M:%S %Y %Z").replace(
+                        tzinfo=datetime.timezone.utc
+                    )
+                    days_left = int((exp - datetime.datetime.now(datetime.timezone.utc)).total_seconds() // 86400)
+                    if days_left < 7:
+                        runner.record("caddy", "Local wildcard TLS cert", "FAIL", f"expires in {days_left}d")
+                    elif days_left < 21:
+                        runner.record("caddy", "Local wildcard TLS cert", "WARN", f"expires in {days_left}d")
+                    else:
+                        runner.record("caddy", "Local wildcard TLS cert", "PASS", f"valid ({days_left}d left)")
+                except ValueError:
+                    runner.record("caddy", "Local wildcard TLS cert", "PASS", end_str)
+            else:
+                runner.record("caddy", "Local wildcard TLS cert", "FAIL", err or out or f"rc={rc}")
+        else:
+            runner.record("caddy", "Local wildcard TLS cert", "FAIL", f"missing {cert_path}")
+
+    def local_caddy_request(host: str, path: str, method: str = "GET"):
+        if local_tls:
+            return https_local_request(host, https_port, path, method=method)
+        return http_request(f"http://127.0.0.1:{http_port}{path}", method=method, headers={"Host": host})
+
+    for route in cfg.get("local_routes", []):
+        host = route["host"]
+        path = route.get("path", "/")
+        allowed = route.get("codes", [200, 302])
+        label = f"{scheme}://{host}{path}"
+        if route.get("external") and runner.skip_external:
+            runner.record("caddy", label, "SKIP", "--skip-external")
+            continue
+        code, _, err = local_caddy_request(host, path)
+        if code in allowed:
+            runner.record("caddy", label, "PASS", f"HTTP {code}")
+        elif route.get("external"):
+            runner.record("caddy", label, "WARN", err or f"HTTP {code} (external upstream)")
+        else:
+            runner.record("caddy", label, "FAIL", err or f"HTTP {code}")
+
+    if cfg.get("portal_enabled"):
+        portal_fqdn = cfg.get("portal_fqdn", "home.home.arpa")
+        if local_tls:
+            redir_url = f"http://127.0.0.1:{http_port}/"
+            code, _, err = http_request(redir_url, headers={"Host": portal_fqdn})
+            if code in (301, 302, 308):
+                runner.record("caddy", f"HTTP->HTTPS redirect ({portal_fqdn})", "PASS", f"HTTP {code}")
+            else:
+                runner.record("caddy", f"HTTP->HTTPS redirect ({portal_fqdn})", "FAIL", err or f"HTTP {code}")
+
+        code, body, err = local_caddy_request(portal_fqdn, "/api/vm/query?query=up")
+        if code == 200 and '"status":"success"' in body.replace(" ", ""):
+            runner.record("caddy", "Portal GET /api/vm/query", "PASS", "HTTP 200 JSON")
+        else:
+            runner.record("caddy", "Portal GET /api/vm/query", "FAIL", err or f"HTTP {code}")
+
+        # Verify non-GET is not proxied on read-only proxy
+        code, _, err = local_caddy_request(portal_fqdn, "/api/vm/query?query=up", method="POST")
+        if code in (403, 404, 405):
+            runner.record("caddy", "Portal POST /api/vm/query blocked", "PASS", f"HTTP {code}")
+        else:
+            runner.record("caddy", "Portal POST /api/vm/query blocked", "FAIL", err or f"HTTP {code}")
+
+        if cfg.get("alertmanager_enabled"):
+            code, body, err = local_caddy_request(portal_fqdn, "/api/alerts")
+            if code == 200 and body.strip().startswith("["):
+                runner.record("caddy", "Portal GET /api/alerts", "PASS", "HTTP 200 JSON")
+            else:
+                runner.record("caddy", "Portal GET /api/alerts", "FAIL", err or f"HTTP {code}")
+
+
+def check_firewall(runner: SmokeRunner, cfg: dict):
+    fw = cfg.get("firewall", {})
+    if not fw.get("manage_firewall"):
+        return
+    runner.section("7. Firewall (UFW + DOCKER-USER)")
+
+    rc, out, err = run_cmd(["ufw", "status"])
+    if rc == 0 and "Status: active" in out:
+        runner.record("firewall", "UFW active", "PASS", "active")
+    else:
+        runner.record("firewall", "UFW active", "FAIL", err or out or f"rc={rc}")
+
+    rc, out, err = run_cmd(["iptables", "-S", "DOCKER-USER"])
+    lan_cidr = fw.get("lan_cidr", "192.168.1.0/24")
+    rules = [line.strip() for line in out.splitlines() if line.strip().startswith("-A DOCKER-USER ")]
+    has_lan = any(f"-s {lan_cidr}" in r and "-j RETURN" in r for r in rules)
+    drop_indices = [i for i, r in enumerate(rules) if r.endswith(" -j DROP")]
+    bare_return_before_drop = any(
+        r == "-A DOCKER-USER -j RETURN" and drop_indices and i < drop_indices[0]
+        for i, r in enumerate(rules)
+    )
+    if rc == 0 and has_lan and drop_indices and not bare_return_before_drop:
+        runner.record("firewall", "DOCKER-USER chain enforced", "PASS", f"allows {lan_cidr}, drops unauthorized")
+    else:
+        runner.record("firewall", "DOCKER-USER chain enforced", "FAIL", err or out or f"rc={rc}")
+
+
+def check_backups(runner: SmokeRunner, cfg: dict):
+    bkp = cfg.get("backup", {})
+    if not bkp.get("active"):
+        return
+    runner.section("8. Backup Status")
+    status_file = bkp.get("status_file", "/var/lib/homelab-backup/status.json")
+    max_age_hrs = int(bkp.get("max_age_hours", 36))
+    targets = bkp.get("targets", [])
+
+    if not os.path.exists(status_file):
+        runner.record(
+            "backup",
+            "Backup status file",
+            "WARN",
+            "no backup recorded yet (run: sudo /usr/local/sbin/homelab-backup)",
+        )
+        return
+
+    try:
+        with open(status_file, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception as exc:
+        runner.record("backup", "Backup status file", "FAIL", f"unreadable JSON: {exc}")
+        return
+
+    now = time.time()
+    for target in targets:
+        info = data.get(target)
+        if not info:
+            runner.record("backup", f"target {target}", "WARN", "no run recorded yet")
+            continue
+        if not info.get("last_ok", False):
+            err = info.get("last_error") or "unknown error"
+            runner.record("backup", f"target {target}", "FAIL", f"last run failed ({err})")
+            continue
+        if info.get("last_drill_ok") is False:
+            d_err = info.get("last_drill_error") or "restore drill failed"
+            runner.record("backup", f"target {target}", "FAIL", f"restore drill failed ({d_err})")
+            continue
+        ts = float(info.get("last_success_ts") or 0)
+        age_hrs = (now - ts) / 3600.0 if ts else 9999.0
+        if age_hrs <= max_age_hrs:
+            runner.record("backup", f"target {target}", "PASS", f"ok ({age_hrs:.1f}h ago)")
+        else:
+            runner.record("backup", f"target {target}", "WARN", f"stale ({age_hrs:.1f}h > {max_age_hrs}h)")
+
+
+def parse_ss_tcp_listeners(ss_output: str) -> list:
+    """Return list of (addr, port) tuples for non-loopback LISTEN TCP sockets."""
+    exposed = []
+    for line in ss_output.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or parts[0] != "LISTEN":
+            continue
+        local = parts[3]
+        if local.startswith("["):
+            m = re.match(r"^\[([^\]]+)\]:(\d+)$", local)
+        else:
+            m = re.match(r"^([^:]+):(\d+)$", local)
+        if not m:
+            continue
+        addr, port = m.group(1), int(m.group(2))
+        # Strip interface scope (e.g. fe80::1%eth0 or 127.0.0.53%lo)
+        base_addr = addr.split("%", 1)[0]
+        if base_addr.startswith("127.") or base_addr == "::1":
+            continue
+        exposed.append((addr, port))
+    return exposed
+
+
+def check_listening_ports(runner: SmokeRunner, cfg: dict):
+    lp = cfg.get("listening_ports") or {}
+    expected = {int(p) for p in (lp.get("expected_exposed_tcp") or [])}
+    loopback_only = {int(p) for p in (lp.get("loopback_only_tcp") or [])}
+    if not expected and not loopback_only:
+        return
+    runner.section("9. Exposed Listening TCP Ports Audit")
+    if not shutil.which("ss"):
+        runner.record("ports", "ss binary available", "WARN", "iproute2/ss not installed")
+        return
+
+    rc, out, err = run_cmd(["ss", "-tlnH"])
+    if rc != 0:
+        runner.record("ports", "ss -tlnH", "WARN", err or f"rc={rc}")
+        return
+
+    exposed = parse_ss_tcp_listeners(out)
+    exposed_by_port = {}
+    for addr, port in exposed:
+        exposed_by_port.setdefault(port, set()).add(addr)
+
+    leaked = sorted(p for p in exposed_by_port if p in loopback_only)
+    if leaked:
+        detail = ", ".join(f":{p} ({'/'.join(sorted(exposed_by_port[p]))})" for p in leaked)
+        runner.record("ports", "Loopback-only services isolated", "FAIL", f"exposed: {detail}")
+    else:
+        runner.record(
+            "ports",
+            f"Loopback-only services isolated ({len(loopback_only)} ports)",
+            "PASS",
+            "none bound externally",
+        )
+
+    # Flag unexpected non-ephemeral (< 32768) exposed TCP ports as WARN
+    unexpected = sorted(p for p in exposed_by_port if p < 32768 and p not in expected and p not in loopback_only)
+    if unexpected:
+        detail = ", ".join(f":{p} ({'/'.join(sorted(exposed_by_port[p]))})" for p in unexpected)
+        runner.record("ports", "Unexpected non-ephemeral TCP listeners", "WARN", detail)
+    else:
+        runner.record(
+            "ports",
+            "No unexpected non-ephemeral TCP listeners",
+            "PASS",
+            f"{len([p for p in exposed_by_port if p < 32768])} expected",
+        )
+
+
+def check_bluetooth(runner: SmokeRunner, cfg: dict, sys_root: str = "/sys", fw_root: str = "/lib/firmware"):
+    bt = cfg.get("bluetooth") or {}
+    if not bt.get("enabled"):
+        return
+    runner.section("10. Bluetooth Dongle Power Management & Firmware")
+
+    disable_auto = bool(bt.get("disable_autosuspend", True))
+    sys_p = pathlib.Path(sys_root)
+    fw_p = pathlib.Path(fw_root)
+
+    if disable_auto:
+        btusb_param = sys_p / "module/btusb/parameters/enable_autosuspend"
+        if btusb_param.is_file():
+            val = btusb_param.read_text(encoding="utf-8").strip()
+            if val.upper() == "N":
+                runner.record("bluetooth", "btusb enable_autosuspend", "PASS", "N")
+            else:
+                runner.record("bluetooth", "btusb enable_autosuspend", "FAIL", f"{val!r} (expected 'N')")
+        else:
+            runner.record("bluetooth", "btusb enable_autosuspend", "SKIP", "btusb module not loaded")
+
+        usb_dir = sys_p / "bus/usb/devices"
+        wanted = {
+            (str(d.get("vendor", "")).lower(), str(d.get("product", "")).lower()): d.get("label") or f"{d.get('vendor')}:{d.get('product')}"
+            for d in (bt.get("usb_devices") or [])
+            if d.get("vendor") and d.get("product")
+        }
+        matched = 0
+        if usb_dir.is_dir() and wanted:
+            for dev in sorted(usb_dir.iterdir()):
+                vid_f = dev / "idVendor"
+                pid_f = dev / "idProduct"
+                pwr_f = dev / "power/control"
+                if not (vid_f.is_file() and pid_f.is_file() and pwr_f.is_file()):
+                    continue
+                vid = vid_f.read_text(encoding="utf-8").strip().lower()
+                pid = pid_f.read_text(encoding="utf-8").strip().lower()
+                if (vid, pid) in wanted:
+                    matched += 1
+                    ctrl = pwr_f.read_text(encoding="utf-8").strip()
+                    label = f"{wanted[(vid, pid)]} ({vid}:{pid}) power/control"
+                    if ctrl == "on":
+                        runner.record("bluetooth", label, "PASS", "on")
+                    else:
+                        runner.record("bluetooth", label, "FAIL", f"{ctrl!r} (expected 'on')")
+        if wanted and matched == 0:
+            runner.record("bluetooth", "Configured USB BT dongle power/control", "SKIP", "no matching USB dongle attached")
+
+    disabled = {
+        (str(d.get("vendor", "")).lower(), str(d.get("product", "")).lower()): d.get("label") or f"{d.get('vendor')}:{d.get('product')}"
+        for d in (bt.get("disabled_adapters") or [])
+        if d.get("vendor") and d.get("product")
+    }
+    if disabled:
+        usb_dir = sys_p / "bus/usb/devices"
+        matched_dis = 0
+        if usb_dir.is_dir():
+            for dev in sorted(usb_dir.iterdir()):
+                vid_f = dev / "idVendor"
+                pid_f = dev / "idProduct"
+                auth_f = dev / "authorized"
+                if not (vid_f.is_file() and pid_f.is_file() and auth_f.is_file()):
+                    continue
+                vid = vid_f.read_text(encoding="utf-8").strip().lower()
+                pid = pid_f.read_text(encoding="utf-8").strip().lower()
+                if (vid, pid) in disabled:
+                    matched_dis += 1
+                    auth = auth_f.read_text(encoding="utf-8").strip()
+                    label = f"{disabled[(vid, pid)]} ({vid}:{pid}) disabled"
+                    if auth == "0":
+                        runner.record("bluetooth", label, "PASS", "authorized=0")
+                    else:
+                        runner.record("bluetooth", label, "FAIL", f"authorized={auth!r} (expected '0')")
+        if matched_dis == 0:
+            runner.record("bluetooth", "Disabled BT adapter check", "SKIP", "no matching adapter present")
+
+    for rel_path, spec in sorted((bt.get("firmware_files") or {}).items()):
+        dest = fw_p / rel_path
+        expected_sha = str((spec or {}).get("sha256") or "").lower()
+        if not dest.is_file():
+            runner.record("bluetooth", f"Firmware {rel_path}", "FAIL", "missing")
+            continue
+        actual_sha = hashlib.sha256(dest.read_bytes()).hexdigest().lower()
+        if expected_sha and actual_sha != expected_sha:
+            runner.record("bluetooth", f"Firmware {rel_path}", "FAIL", f"sha256 mismatch ({actual_sha[:12]})")
+        else:
+            runner.record("bluetooth", f"Firmware {rel_path}", "PASS", f"sha256 {actual_sha[:12]} OK")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="End-to-end post-deploy smoke test for puppet-homelab")
+    parser.add_argument("--config", default=CONFIG_FILE, help="Path to smoke-test.json")
+    parser.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
+    parser.add_argument("--json", action="store_true", help="Output JSON report")
+    parser.add_argument("--skip-external", action="store_true", help="Skip WAN/external hub probes")
+    parser.add_argument("--strict", action="store_true", help="Exit non-zero on WARN as well as FAIL")
+    args = parser.parse_args()
+
+    try:
+        with open(args.config, "r", encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    except Exception as exc:
+        print(f"ERROR: Cannot load {args.config}: {exc}", file=sys.stderr)
+        return 2
+
+    use_color = sys.stdout.isatty() and not args.no_color
+    runner = SmokeRunner(use_color=use_color, json_mode=args.json, skip_external=args.skip_external)
+
+    check_systemd(runner, cfg)
+    check_docker(runner, cfg)
+    check_http_endpoints(runner, cfg)
+    check_victoriametrics_targets(runner, cfg)
+    check_dns(runner, cfg)
+    check_caddy_and_portal(runner, cfg)
+    check_firewall(runner, cfg)
+    check_backups(runner, cfg)
+    check_listening_ports(runner, cfg)
+    check_bluetooth(runner, cfg)
+
+    if args.json:
+        print(json.dumps({"counts": runner.counts, "results": runner.results}, indent=2))
+    else:
+        c = runner.counts
+        print(f"\nSummary: {c['PASS']} PASS, {c['WARN']} WARN, {c['FAIL']} FAIL, {c['SKIP']} SKIP")
+
+    if runner.counts["FAIL"] > 0:
+        return 1
+    if args.strict and runner.counts["WARN"] > 0:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

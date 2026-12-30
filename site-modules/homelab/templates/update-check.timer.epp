@@ -1,0 +1,14 @@
+<%- |
+  String[1] $schedule,
+| -%>
+# Managed by Puppet (homelab::update_alerts)
+[Unit]
+Description=Daily homelab update and reboot-required check timer
+
+[Timer]
+OnCalendar=<%= $schedule %>
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

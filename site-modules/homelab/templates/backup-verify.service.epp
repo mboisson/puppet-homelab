@@ -1,0 +1,16 @@
+<%- |
+  String[1] $backup_script,
+| -%>
+# Managed by Puppet (homelab::backup)
+[Unit]
+Description=Monthly Restic restore-drill verification (SQLite PRAGMA quick_check)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $backup_script %> --verify-restore
+Nice=10
+IOSchedulingClass=idle
+StandardOutput=journal
+StandardError=journal

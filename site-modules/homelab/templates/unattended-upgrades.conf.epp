@@ -1,0 +1,20 @@
+<%- |
+  Boolean          $auto_reboot,
+  String[1]        $auto_reboot_time,
+  Array[String[1]] $extra_origins_patterns,
+| -%>
+// Managed by Puppet (homelab::hardening)
+<% if $extra_origins_patterns.length > 0 { -%>
+// Include configured third-party APT repositories in unattended-upgrades.
+Unattended-Upgrade::Origins-Pattern {
+<% $extra_origins_patterns.each |$pattern| { -%>
+  "<%= $pattern %>";
+<% } -%>
+};
+<% } -%>
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "<%= $auto_reboot ? { true => 'true', default => 'false' } %>";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+Unattended-Upgrade::Automatic-Reboot-Time "<%= $auto_reboot_time %>";

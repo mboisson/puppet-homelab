@@ -1,0 +1,16 @@
+<%- |
+  String[1] $backup_script,
+| -%>
+# Managed by Puppet (homelab::backup)
+[Unit]
+Description=Encrypted Restic homelab backup to configured targets
+After=network-online.target victoriametrics.service grafana-server.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $backup_script %>
+Nice=10
+IOSchedulingClass=idle
+StandardOutput=journal
+StandardError=journal

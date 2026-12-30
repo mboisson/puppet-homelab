@@ -1,0 +1,29 @@
+<%- |
+  String[1] $export_script,
+  String[1] $state_dir,
+| -%>
+# Managed by Puppet (homelab::hubitat_export)
+[Unit]
+Description=Export Hubitat Elevation code, rules & devices to Git
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $export_script %>
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=<%= $state_dir %> /run/lock
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes

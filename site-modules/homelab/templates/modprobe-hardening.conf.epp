@@ -1,0 +1,9 @@
+<%- |
+  Array[String[1]] $modules,
+| -%>
+# Managed by Puppet (homelab::hardening)
+# Prevent unnecessary kernel modules from being auto-loaded or manually loaded.
+<% $modules.each |$mod| { -%>
+install <%= $mod %> /bin/false
+blacklist <%= $mod %>
+<% } -%>

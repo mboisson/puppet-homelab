@@ -1,0 +1,12 @@
+<%- | String[1] $interval | -%>
+# Managed by Puppet (homelab::monitoring)
+[Unit]
+Description=Periodic NVMe & SATA SMART health metrics export
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=<%= $interval %>
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

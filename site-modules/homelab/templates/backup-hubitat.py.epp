@@ -1,0 +1,172 @@
+<%- |
+  String[1] $hubs_config,
+  String[1] $status_file,
+| -%>
+#!/usr/bin/env python3
+"""Downloads local .lzf database backups from configured Hubitat Elevation hubs.
+
+Managed by Puppet (homelab::backup).
+
+Reads hub URLs and optional Hub Login Security credentials from
+<%= $hubs_config %> (0600) so passwords never appear in process arguments or
+disk cookie files. Writes each hub's latest backup to:
+  <staging_dir>/<hub_name>/latest.lzf
+
+Exits 0 if all enabled hubs succeeded, or 1 if any hub failed (callers may
+treat failures as non-fatal so core local backups still complete).
+"""
+
+import fcntl
+import http.cookiejar
+import json
+import os
+import pathlib
+import ssl
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+
+HUBS_CONFIG = pathlib.Path("<%= $hubs_config %>")
+STATUS_FILE = pathlib.Path("<%= $status_file %>")
+
+
+def record_hub_status(name: str, ok: bool, err_msg: str = "", size_bytes: int = 0):
+    STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = STATUS_FILE.parent / ".status.lock"
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        data = {}
+        if STATUS_FILE.exists():
+            try:
+                data = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+        hubs_state = data.get("hubitat")
+        if not isinstance(hubs_state, dict):
+            hubs_state = {}
+        entry = hubs_state.get(name) or {}
+        now = time.time()
+        entry["last_run_ts"] = now
+        entry["last_ok"] = ok
+        if ok:
+            entry["last_success_ts"] = now
+            entry["last_error"] = ""
+            entry["size_bytes"] = size_bytes
+        else:
+            entry["last_error"] = err_msg
+        hubs_state[name] = entry
+        data["hubitat"] = hubs_state
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(STATUS_FILE.parent), prefix=".status.", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as tmp_fh:
+                tmp_fh.write(json.dumps(data, indent=2))
+                tmp_fh.flush()
+                os.fsync(tmp_fh.fileno())
+            os.replace(tmp_name, STATUS_FILE)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+
+def build_opener(insecure_tls: bool):
+    jar = http.cookiejar.CookieJar()
+    handlers = [urllib.request.HTTPCookieProcessor(jar)]
+    if insecure_tls:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        handlers.append(urllib.request.HTTPSHandler(context=ctx))
+    return urllib.request.build_opener(*handlers)
+
+
+def backup_hub(name: str, cfg: dict, dest_root: pathlib.Path) -> tuple:
+    base_url = str(cfg.get("url") or "").rstrip("/")
+    if not base_url:
+        return False, "no url configured", 0
+
+    timeout = int(cfg.get("timeout_seconds") or 180)
+    insecure_tls = bool(cfg.get("insecure_tls", False))
+    username = cfg.get("username")
+    password = cfg.get("password")
+
+    opener = build_opener(insecure_tls)
+
+    if username and password:
+        login_data = urllib.parse.urlencode(
+            {"username": username, "password": password, "submit": "Login"}
+        ).encode("utf-8")
+        login_req = urllib.request.Request(
+            f"{base_url}/login",
+            data=login_data,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with opener.open(login_req, timeout=timeout) as resp:
+            resp.read(4096)
+
+    backup_url = f"{base_url}/hub/backupDB?fileName=latest"
+    req = urllib.request.Request(backup_url, method="GET")
+    with opener.open(req, timeout=timeout) as resp:
+        status = getattr(resp, "status", 200)
+        if status != 200:
+            return False, f"HTTP {status}", 0
+        content_type = (resp.headers.get("Content-Type") or "").lower()
+        data = resp.read()
+
+    if len(data) < 1024:
+        return False, f"backup unexpectedly small ({len(data)} bytes)", len(data)
+
+    head = data[:256].lstrip().lower()
+    if "text/html" in content_type or head.startswith((b"<!doctype", b"<html")):
+        return (
+            False,
+            "returned HTML instead of .lzf (if Hub Login Security is enabled, set username/password in data/secrets.eyaml)",
+            len(data),
+        )
+
+    hub_dir = dest_root / name
+    hub_dir.mkdir(parents=True, exist_ok=True)
+    out_file = hub_dir / "latest.lzf"
+    out_file.write_bytes(data)
+    print(f"==> Backed up Hubitat '{name}' ({len(data):,} bytes) -> {out_file}")
+    return True, "", len(data)
+
+
+def main():
+    if len(sys.argv) != 2:
+        print(f"Usage: {sys.argv[0]} <staging_hubitat_dir>", file=sys.stderr)
+        return 2
+
+    if not HUBS_CONFIG.exists():
+        return 0
+
+    hubs = json.loads(HUBS_CONFIG.read_text(encoding="utf-8"))
+    if not hubs:
+        return 0
+
+    dest_root = pathlib.Path(sys.argv[1])
+    dest_root.mkdir(parents=True, exist_ok=True)
+
+    failed = 0
+    for name, cfg in hubs.items():
+        try:
+            ok, err_msg, size_bytes = backup_hub(name, cfg, dest_root)
+        except Exception as exc:
+            ok, err_msg, size_bytes = False, str(exc), 0
+        if not ok:
+            print(f"ERROR: Hubitat '{name}' backup failed: {err_msg}", file=sys.stderr)
+            failed += 1
+        record_hub_status(name, ok, err_msg, size_bytes)
+
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

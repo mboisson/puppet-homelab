@@ -1,0 +1,14 @@
+<%- |
+  String[1] $update_script,
+| -%>
+# Managed by Puppet (homelab::victoriametrics)
+[Unit]
+Description=Check and install latest VictoriaMetrics v1.x release
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $update_script %> latest
+StandardOutput=journal
+StandardError=journal

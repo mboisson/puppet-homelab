@@ -1,0 +1,93 @@
+<%- |
+  String[1]         $image,
+  String[1]         $db_image,
+  String[1]         $redis_image,
+  String[1]         $container_name,
+  String[1]         $db_container_name,
+  String[1]         $redis_container_name,
+  String[1]         $data_dir,
+  Integer[1, 65535] $port,
+  String[1]         $env_file,
+  String[1]         $db_env_file,
+  String[1]         $secrets_env,
+  String[1]         $db_name,
+  String[1]         $db_user,
+  String[1]         $memory_limit,
+  String[1]         $db_memory_limit,
+  String[1]         $redis_memory_limit,
+| -%>
+# Managed by Puppet (homelab::nextcloud)
+services:
+  db:
+    image: <%= $db_image %>
+    container_name: <%= $db_container_name %>
+    restart: unless-stopped
+    mem_limit: <%= $db_memory_limit %>
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - <%= $db_env_file %>
+      - <%= $secrets_env %>
+    volumes:
+      - <%= $data_dir %>/postgres:/var/lib/postgresql/data
+      - /etc/localtime:/etc/localtime:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U <%= $db_user %> -d <%= $db_name %>"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - nextcloud_internal
+
+  redis:
+    image: <%= $redis_image %>
+    container_name: <%= $redis_container_name %>
+    restart: unless-stopped
+    read_only: true
+    mem_limit: <%= $redis_memory_limit %>
+    pids_limit: 64
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - <%= $secrets_env %>
+    command:
+      - /bin/sh
+      - -c
+      - 'exec redis-server --save "" --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru --requirepass "$$REDIS_HOST_PASSWORD"'
+    tmpfs:
+      - /tmp
+      - /data
+    networks:
+      - nextcloud_internal
+
+  nextcloud:
+    image: <%= $image %>
+    container_name: <%= $container_name %>
+    restart: unless-stopped
+    mem_limit: <%= $memory_limit %>
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    env_file:
+      - <%= $env_file %>
+      - <%= $secrets_env %>
+    ports:
+      - "127.0.0.1:<%= $port %>:80"
+    volumes:
+      - <%= $data_dir %>/html:/var/www/html
+      - <%= $data_dir %>/data:/var/www/html/data
+      - /etc/localtime:/etc/localtime:ro
+    networks:
+      - nextcloud_internal
+
+networks:
+  nextcloud_internal:
+    driver: bridge

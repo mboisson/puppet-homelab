@@ -1,0 +1,362 @@
+---
+# ===========================================================================
+# Declarative Grafana Alert Rules (Data-Driven via Hiera Deep Merge)
+# ===========================================================================
+# Override any built-in rule's enabled flag, threshold, severity, for duration,
+# or text in your site's data/services/alerts.yaml, or add custom alert groups
+# and rules using the same schema.
+#
+# Supported placeholders in summary/description:
+#   ${threshold}, ${local_scheme}, ${local_domain}
+#
+# Optional `requires_feature` gates a group/rule automatically on whether that
+# homelab feature is enabled (host, smart_stats, docker_stats, backup,
+# autodeploy, blackbox_icmp, blackbox_icmp_warning, blackbox_http, dns,
+# hubitat, router, speedtest).
+
+homelab::grafana::alert_groups:
+  homelab-host:
+    folder: 'Homelab Alerts'
+    interval: '1m'
+    enabled: true
+    rules:
+      homelab_cpu_temp_high:
+        enabled: true
+        title: 'HomelabHostTempHigh'
+        expr: 'max(node_hwmon_temp_celsius)'
+        op: 'gt'
+        threshold_var: 'cpu_temp_celsius'
+        for: '5m'
+        severity: 'critical'
+        summary: 'Host hardware temperature above ${threshold}C'
+        description: 'Maximum hwmon sensor temperature exceeded the configured threshold for 5 minutes.'
+
+      homelab_memory_high:
+        enabled: true
+        title: 'HomelabMemoryUsageHigh'
+        expr: '(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100'
+        op: 'gt'
+        threshold_var: 'memory_percent'
+        for: '10m'
+        severity: 'warning'
+        summary: 'Host memory usage above ${threshold}%'
+        description: 'Available RAM dropped below threshold for 10 minutes.'
+
+      homelab_root_disk_high:
+        enabled: true
+        title: 'HomelabRootDiskHigh'
+        expr: '(1 - (node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!="tmpfs"})) * 100'
+        op: 'gt'
+        threshold_var: 'disk_percent'
+        for: '10m'
+        severity: 'critical'
+        summary: 'Host root filesystem usage above ${threshold}%'
+        description: 'Root filesystem (/) usage exceeded threshold for 10 minutes.'
+
+      homelab_fs_readonly:
+        enabled: true
+        title: 'HomelabFilesystemReadOnly'
+        expr: 'node_filesystem_readonly{fstype!~"tmpfs|overlay|squashfs|proc|sysfs|ramfs|devtmpfs|nsfs"}'
+        op: 'gt'
+        threshold: 0
+        for: '1m'
+        severity: 'critical'
+        summary: 'Filesystem remounted read-only: {{ $labels.mountpoint }}'
+        description: 'A disk filesystem remounted read-only (often caused by SSD/NVMe I/O or filesystem errors). Inspect journalctl -k immediately.'
+
+      homelab_container_oom_killed:
+        enabled: true
+        requires_feature: 'docker_stats'
+        title: 'HomelabContainerOomKilled'
+        expr: 'homelab_container_oom_killed'
+        op: 'gt'
+        threshold: 0
+        for: '1m'
+        severity: 'warning'
+        summary: 'Docker container OOM-killed: {{ $labels.container }}'
+        description: 'Container hit its memory limit (OOMKilled=true). Consider increasing its memory_limit in your service Hiera config.'
+
+      homelab_container_crash_loop:
+        enabled: true
+        requires_feature: 'docker_stats'
+        title: 'HomelabContainerCrashLoop'
+        expr: 'increase(homelab_container_restarts_total[15m])'
+        op: 'gt'
+        threshold: 3
+        for: '2m'
+        severity: 'warning'
+        summary: 'Docker container restarting repeatedly: {{ $labels.container }}'
+        description: 'Container restarted more than 3 times in 15 minutes. Inspect with: docker logs --tail 100 {{ $labels.container }}'
+
+      homelab_systemd_unit_failed:
+        enabled: true
+        title: 'HomelabSystemdUnitFailed'
+        expr: 'node_systemd_unit_state{state="failed"}'
+        op: 'gt'
+        threshold: 0
+        for: '5m'
+        severity: 'warning'
+        summary: 'Systemd unit failed: {{ $labels.name }}'
+        description: 'A systemd service or timer has been in failed state for 5 minutes. Inspect with: journalctl -u {{ $labels.name }} -n 50'
+
+      homelab_clock_skew:
+        enabled: true
+        title: 'HomelabClockSkew'
+        expr: 'abs(node_timex_offset_seconds)'
+        op: 'gt'
+        threshold: 0.5
+        for: '5m'
+        severity: 'warning'
+        summary: 'Host clock offset exceeds 0.5s'
+        description: 'System clock drift exceeded 500ms for 5 minutes (can break DNSSEC, TLS, and S3 signatures). Check timedatectl status.'
+
+      homelab_nvme_media_errors:
+        enabled: true
+        requires_feature: 'smart_stats'
+        title: 'HomelabNvmeMediaErrors'
+        expr: 'homelab_nvme_media_errors_total'
+        op: 'gt'
+        threshold: 0
+        window: 1800
+        for: '1m'
+        severity: 'critical'
+        summary: 'NVMe media/integrity errors detected on {{ $labels.device }}'
+        description: 'SMART reported non-zero NVMe media_errors. Verify off-site backups immediately and prepare drive replacement.'
+
+      homelab_nvme_wear_high:
+        enabled: true
+        requires_feature: 'smart_stats'
+        title: 'HomelabNvmeWearHigh'
+        expr: 'homelab_nvme_percentage_used'
+        op: 'gt'
+        threshold: 89
+        window: 1800
+        for: '15m'
+        severity: 'warning'
+        summary: 'NVMe wear level >= 90% on {{ $labels.device }}'
+        description: 'NVMe rated endurance usage reached 90% or higher. Plan a proactive SSD replacement.'
+
+      homelab_backup_failed:
+        enabled: true
+        requires_feature: 'backup'
+        title: 'HomelabBackupFailed'
+        expr: 'homelab_backup_ok'
+        op: 'lt'
+        threshold: 1
+        window: 1800
+        for: '5m'
+        severity: 'critical'
+        summary: 'Nightly Restic backup failed for target {{ $labels.target }}'
+        description: 'The latest homelab-backup run failed. Inspect with: journalctl -u homelab-backup -n 100'
+
+      homelab_backup_stale:
+        enabled: true
+        requires_feature: 'backup'
+        title: 'HomelabBackupStale'
+        expr: '(time() - homelab_backup_last_success_timestamp) / 3600'
+        op: 'gt'
+        threshold_var: 'backup_max_age_hours'
+        window: 1800
+        for: '15m'
+        severity: 'critical'
+        summary: 'Restic backup stale (> ${threshold}h) for target {{ $labels.target }}'
+        description: 'No successful Restic backup has completed within ${threshold} hours. Check homelab-backup.timer and remote storage connectivity.'
+
+      homelab_puppet_sync_failed:
+        enabled: true
+        requires_feature: 'autodeploy'
+        title: 'HomelabPuppetSyncFailed'
+        expr: 'homelab_puppet_sync_ok'
+        op: 'lt'
+        threshold: 1
+        window: 900
+        for: '10m'
+        severity: 'warning'
+        summary: 'GitOps puppet-homelab-sync failing'
+        description: 'Auto-deploy has failed for 10+ minutes (signature check, pre-merge validation, or puppet apply error). Inspect with: journalctl -u puppet-homelab-sync -n 80'
+
+  homelab-network:
+    folder: 'Homelab Alerts'
+    interval: '1m'
+    enabled: true
+    rules:
+      homelab_icmp_probe_down:
+        enabled: true
+        requires_feature: 'blackbox_icmp'
+        title: 'HomelabIcmpTargetDown'
+        expr: 'probe_success{job="blackbox_icmp"}'
+        op: 'lt'
+        threshold: 1
+        for: '5m'
+        severity: 'critical'
+        summary: 'ICMP target unreachable: {{ $labels.instance }}'
+        description: 'Blackbox critical ICMP ping probe has failed for 5 minutes.'
+
+      homelab_icmp_warning_probe_down:
+        enabled: true
+        requires_feature: 'blackbox_icmp_warning'
+        title: 'HomelabIcmpWarningTargetDown'
+        expr: 'probe_success{job="blackbox_icmp_warning"}'
+        op: 'lt'
+        threshold: 1
+        for: '5m'
+        severity: 'warning'
+        summary: 'LAN device unreachable: {{ $labels.instance }}'
+        description: 'Non-critical LAN device ICMP probe failed for 5 minutes (warning severity).'
+
+      homelab_http_probe_down:
+        enabled: true
+        requires_feature: 'blackbox_http'
+        title: 'HomelabHttpServiceDown'
+        expr: 'probe_success{job="blackbox_http"}'
+        op: 'lt'
+        threshold: 1
+        for: '5m'
+        severity: 'critical'
+        summary: 'HTTP service probe failed: {{ $labels.instance }}'
+        description: 'Blackbox HTTP health check has returned non-2xx or timed out for 5 minutes.'
+
+      homelab_dns_probe_down:
+        enabled: true
+        requires_feature: 'dns'
+        title: 'HomelabDnsResolutionFailed'
+        expr: 'probe_success{job=~"blackbox_dns.*"}'
+        op: 'lt'
+        threshold: 1
+        for: '5m'
+        severity: 'critical'
+        summary: 'Local DNS resolution probe failed: {{ $labels.job }} ({{ $labels.instance }})'
+        description: 'Blackbox DNS query to local resolver failed for 5 minutes.'
+
+      homelab_hubitat_scrape_down:
+        enabled: true
+        requires_feature: 'hubitat'
+        title: 'HomelabHubitatScraperDown'
+        expr: 'up{job=~"hubitat([._].*)?"}'
+        op: 'lt'
+        threshold: 1
+        for: '5m'
+        severity: 'warning'
+        summary: 'Hubitat2Prom scrape target down: {{ $labels.job }}'
+        description: 'VictoriaMetrics cannot scrape hubitat2prom metrics for 5 minutes.'
+
+      homelab_router_temp_high:
+        enabled: true
+        requires_feature: 'router'
+        title: 'HomelabRouterTempHigh'
+        expr: 'homelab_router_cpu_temp_celsius'
+        op: 'gt'
+        threshold_var: 'router_temp_celsius'
+        for: '5m'
+        severity: 'warning'
+        summary: 'Router CPU temperature above ${threshold}C'
+        description: 'Router thermal sensor exceeded threshold for 5 minutes. Check router ventilation and load.'
+
+      homelab_router_rebooted:
+        enabled: true
+        requires_feature: 'router'
+        title: 'HomelabRouterRebooted'
+        expr: 'homelab_router_uptime_seconds'
+        op: 'lt'
+        threshold: 600
+        window: 600
+        for: '0s'
+        severity: 'warning'
+        summary: 'Router rebooted recently (uptime < 10m)'
+        description: 'Router uptime dropped below 10 minutes (unexpected power loss, crash, or firmware reboot).'
+
+      homelab_router_openvpn_down:
+        enabled: false
+        requires_feature: 'router'
+        title: 'HomelabRouterOpenVpnDown'
+        expr: 'homelab_router_vpn_up{tunnel="openvpn_server1"}'
+        op: 'lt'
+        threshold: 1
+        for: '5m'
+        severity: 'critical'
+        summary: 'Router OpenVPN server (openvpn_server1) is down'
+        description: 'Router reported openvpn_server1 down for 5 minutes. Check router VPN settings.'
+
+      homelab_router_aimesh_node_down:
+        enabled: true
+        requires_feature: 'router'
+        title: 'HomelabRouterAiMeshNodeDown'
+        expr: 'homelab_router_aimesh_nodes_online'
+        op: 'lt'
+        threshold_var: 'expected_aimesh_nodes'
+        skip_when_threshold_zero: true
+        for: '5m'
+        severity: 'warning'
+        summary: 'Router mesh access point offline (< ${threshold} online)'
+        description: 'Fewer than ${threshold} mesh nodes reported online by the router for 5 minutes.'
+
+  homelab-hubitat:
+    folder: 'Homelab Alerts'
+    interval: '2m'
+    enabled: true
+    requires_feature: 'hubitat'
+    rules:
+      homelab_hubitat_zigbee_offline:
+        enabled: true
+        title: 'HomelabHubitatZigbeeOffline'
+        expr: 'zigbeestatus{job=~"hubitat([._].*)?"}'
+        op: 'lt'
+        threshold: 1
+        for: '5m'
+        severity: 'critical'
+        summary: 'Hubitat Zigbee radio offline ({{ $labels.job }})'
+        description: 'Hubitat reported zigbeeStatus offline (0) for 5 minutes. Check hub power/radio status.'
+
+      homelab_hubitat_cpu_high:
+        enabled: true
+        title: 'HomelabHubitatCpuHigh'
+        expr: 'cpu5min{job=~"hubitat([._].*)?"}'
+        op: 'gt'
+        threshold: 2.0
+        for: '15m'
+        severity: 'warning'
+        summary: 'Hubitat 5-minute CPU load elevated ({{ $labels.job }})'
+        description: 'Hubitat hub 5-minute load average exceeded 2.0 for 15 minutes (possible runaway app or driver).'
+
+      homelab_hubitat_memory_low:
+        enabled: true
+        title: 'HomelabHubitatMemoryLow'
+        expr: 'freememory{job=~"hubitat([._].*)?"}'
+        op: 'lt'
+        threshold_var: 'hubitat_min_free_mem_kb'
+        skip_when_threshold_zero: true
+        for: '15m'
+        severity: 'warning'
+        summary: 'Hubitat free memory below ${threshold} KB ({{ $labels.job }})'
+        description: 'Hubitat hub free RAM dropped below threshold for 15 minutes (often precedes slowdowns or hub lockups).'
+
+  homelab-isp:
+    folder: 'Homelab Alerts'
+    interval: '5m'
+    enabled: true
+    requires_feature: 'speedtest'
+    rules:
+      homelab_isp_speedtest_failed:
+        enabled: true
+        title: 'HomelabIspSpeedtestFailed'
+        expr: 'isp_speedtest_success'
+        op: 'lt'
+        threshold: 1
+        window: 21600
+        for: '0s'
+        severity: 'warning'
+        summary: 'Periodic ISP speedtest failed'
+        description: 'The latest homelab-speedtest run reported isp_speedtest_success == 0.'
+
+      homelab_isp_download_low:
+        enabled: true
+        title: 'HomelabIspDownloadSlow'
+        expr: 'isp_speedtest_download_bps / 1000000'
+        op: 'lt'
+        threshold_var: 'isp_min_download_mbps'
+        skip_when_threshold_zero: true
+        window: 21600
+        for: '0s'
+        severity: 'warning'
+        summary: 'ISP download speed below ${threshold} Mbps'
+        description: 'Latest ISP speedtest download speed dropped below the configured Mbps threshold.'

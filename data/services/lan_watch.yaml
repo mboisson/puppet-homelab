@@ -1,0 +1,8 @@
+---
+# LAN New-Device Detector (arp-scan timer -> Alertmanager/SMTP + VM metrics).
+homelab::lan_watch::interval: '5min'
+homelab::lan_watch::interface: ~
+homelab::lan_watch::ignore_randomized_macs: true
+homelab::lan_watch::email_baseline: true
+homelab::lan_watch::known_devices: {}
+homelab::lan_watch::ignore_macs: []

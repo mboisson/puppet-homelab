@@ -1,0 +1,130 @@
+<%
+  require 'yaml'
+
+  vm_uid = 'homelab-victoriametrics'
+  features = @alert_features || {}
+  threshold_vars = {
+    'cpu_temp_celsius'      => @alert_cpu_temp_celsius.to_i,
+    'memory_percent'        => @alert_memory_percent.to_i,
+    'disk_percent'          => @alert_disk_percent.to_i,
+    'backup_max_age_hours'  => @alert_backup_max_age_hours.to_i,
+    'router_temp_celsius'   => @alert_router_temp_celsius.to_i,
+    'expected_aimesh_nodes' => @alert_expected_aimesh_nodes.to_i,
+    'hubitat_min_free_mem_kb' => @alert_hubitat_min_free_mem_kb.to_i,
+    'isp_min_download_mbps' => @alert_isp_min_download_mbps.to_i,
+  }
+
+  feature_active = lambda do |req|
+    return true if req.nil? || req.to_s.empty?
+    features[req.to_s] == true
+  end
+
+  interpolate = lambda do |text, thr|
+    str = text.to_s.dup
+    str.gsub!('${threshold}', thr.to_s)
+    str.gsub!('${local_scheme}', @local_scheme.to_s)
+    str.gsub!('${local_domain}', @local_domain.to_s)
+    str
+  end
+
+  groups = []
+  (@alert_groups || {}).each do |group_name, gcfg|
+    next unless gcfg.is_a?(Hash)
+    next if gcfg['enabled'] == false
+    next unless feature_active.call(gcfg['requires_feature'])
+
+    rendered_rules = []
+    (gcfg['rules'] || {}).each do |uid, rcfg|
+      next unless rcfg.is_a?(Hash)
+      next if rcfg['enabled'] == false
+      next unless feature_active.call(rcfg['requires_feature'])
+
+      thr = rcfg.key?('threshold') ? rcfg['threshold'] : threshold_vars[rcfg['threshold_var'].to_s]
+      next if thr.nil?
+      next if rcfg['skip_when_threshold_zero'] == true && thr.to_f <= 0
+
+      labels = {
+        'severity' => rcfg['severity'] || 'warning',
+        'category' => 'grafana',
+        'source'   => 'grafana',
+      }.merge(rcfg['labels'] || {})
+
+      rendered_rules << {
+        'uid'          => uid.to_s,
+        'title'        => rcfg['title'].to_s,
+        'condition'    => 'C',
+        'data'         => [
+          {
+            'refId'             => 'A',
+            'relativeTimeRange' => { 'from' => (rcfg['window'] || 300).to_i, 'to' => 0 },
+            'datasourceUid'     => vm_uid,
+            'model'             => {
+              'datasource' => { 'type' => 'prometheus', 'uid' => vm_uid },
+              'editorMode' => 'code',
+              'expr'       => rcfg['expr'].to_s,
+              'refId'      => 'A',
+            },
+          },
+          {
+            'refId'         => 'B',
+            'datasourceUid' => '__expr__',
+            'model'         => {
+              'datasource' => { 'type' => '__expr__', 'uid' => '__expr__' },
+              'expression' => 'A',
+              'reducer'    => (rcfg['reducer'] || 'last').to_s,
+              'type'       => 'reduce',
+              'refId'      => 'B',
+            },
+          },
+          {
+            'refId'         => 'C',
+            'datasourceUid' => '__expr__',
+            'model'         => {
+              'conditions' => [
+                {
+                  'evaluator' => {
+                    'params' => [thr],
+                    'type'   => (rcfg['op'] || 'gt').to_s,
+                  },
+                  'operator'  => { 'type' => 'and' },
+                  'query'     => { 'params' => ['C'] },
+                  'reducer'   => { 'params' => [], 'type' => 'last' },
+                  'type'      => 'query',
+                },
+              ],
+              'datasource' => { 'type' => '__expr__', 'uid' => '__expr__' },
+              'expression' => 'B',
+              'type'       => 'threshold',
+              'refId'      => 'C',
+            },
+          },
+        ],
+        'noDataState'  => (rcfg['no_data'] || 'OK').to_s,
+        'execErrState' => (rcfg['exec_err'] || 'Error').to_s,
+        'for'          => (rcfg['for'] || '5m').to_s,
+        'annotations'  => {
+          'summary'     => interpolate.call(rcfg['summary'], thr),
+          'description' => interpolate.call(rcfg['description'], thr),
+        },
+        'labels'       => labels,
+      }
+    end
+
+    next if rendered_rules.empty?
+
+    groups << {
+      'orgId'    => 1,
+      'name'     => group_name.to_s,
+      'folder'   => (gcfg['folder'] || 'Homelab Alerts').to_s,
+      'interval' => (gcfg['interval'] || '1m').to_s,
+      'rules'    => rendered_rules,
+    }
+  end
+
+  doc = {
+    'apiVersion' => 1,
+    'groups'     => groups,
+  }
+-%>
+# Managed by Puppet (homelab::grafana)
+<%= YAML.dump(doc) %>

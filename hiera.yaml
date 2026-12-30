@@ -1,0 +1,48 @@
+---
+version: 5
+defaults:
+  data_hash: yaml_data
+hierarchy:
+  # 1. External private site-config repository (silently skipped if absent)
+  - name: "External site encrypted secrets (hiera-eyaml)"
+    datadir: /opt/puppet-homelab-config/data
+    lookup_key: eyaml_lookup_key
+    path: "secrets.eyaml"
+    options:
+      pkcs7_private_key: /etc/puppetlabs/puppet/eyaml/private_key.pkcs7.pem
+      pkcs7_public_key: /etc/puppetlabs/puppet/eyaml/public_key.pkcs7.pem
+  - name: "External site per-node overrides"
+    datadir: /opt/puppet-homelab-config/data
+    path: "nodes/%{trusted.certname}.yaml"
+  - name: "External site per-service config"
+    datadir: /opt/puppet-homelab-config/data
+    glob: "services/*.yaml"
+  - name: "External site generic homelab config"
+    datadir: /opt/puppet-homelab-config/data
+    path: "homelab.yaml"
+
+  # 2. In-repo site overlay (for single-repo private deployments; omitted in public export)
+  - name: "Local site encrypted secrets (hiera-eyaml)"
+    datadir: data/site
+    lookup_key: eyaml_lookup_key
+    path: "secrets.eyaml"
+    options:
+      pkcs7_private_key: /etc/puppetlabs/puppet/eyaml/private_key.pkcs7.pem
+      pkcs7_public_key: /etc/puppetlabs/puppet/eyaml/public_key.pkcs7.pem
+  - name: "Local site per-node overrides"
+    datadir: data/site
+    path: "nodes/%{trusted.certname}.yaml"
+  - name: "Local site per-service config"
+    datadir: data/site
+    glob: "services/*.yaml"
+  - name: "Local site generic homelab config"
+    datadir: data/site
+    path: "homelab.yaml"
+
+  # 3. Public generic defaults (always present)
+  - name: "Default per-service config"
+    datadir: data
+    glob: "services/*.yaml"
+  - name: "Default generic homelab config & lookup_options"
+    datadir: data
+    path: "homelab.yaml"

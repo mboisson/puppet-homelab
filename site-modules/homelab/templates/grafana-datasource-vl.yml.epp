@@ -1,0 +1,16 @@
+<%- |
+  Integer[1, 65535] $vl_port,
+| -%>
+# Managed by Puppet (homelab::grafana)
+apiVersion: 1
+
+datasources:
+  - name: VictoriaLogs
+    type: victoriametrics-logs-datasource
+    uid: homelab-victorialogs
+    access: proxy
+    url: http://127.0.0.1:<%= $vl_port %>
+    isDefault: false
+    editable: true
+    jsonData:
+      maxLines: 1000

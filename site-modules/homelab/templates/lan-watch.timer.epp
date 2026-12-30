@@ -1,0 +1,15 @@
+<%- |
+  String[1] $interval,
+| -%>
+# Managed by Puppet (homelab::lan_watch)
+[Unit]
+Description=Periodic LAN new-device ARP scan timer
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=<%= $interval %>
+RandomizedDelaySec=15s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

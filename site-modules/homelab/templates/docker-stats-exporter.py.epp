@@ -1,0 +1,234 @@
+<%- | String[1] $textfile_path | -%>
+#!/usr/bin/env python3
+"""Zero-idle-RAM Docker container memory & CPU exporter for node_exporter.
+
+Runs `docker stats --no-stream --format '{{json .}}'` via a 1-minute systemd
+timer and atomically writes Prometheus textfile metrics to:
+  <%= $textfile_path %>
+
+Stopped or disabled containers disappear automatically on the next tick.
+"""
+
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+TEXTFILE_PATH = pathlib.Path("<%= $textfile_path %>")
+
+SIZE_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]+)?\s*$")
+UNIT_MULT = {
+    "": 1,
+    "b": 1,
+    "kb": 1000,
+    "mb": 1000**2,
+    "gb": 1000**3,
+    "tb": 1000**4,
+    "kib": 1024,
+    "mib": 1024**2,
+    "gib": 1024**3,
+    "tib": 1024**4,
+}
+
+
+def parse_size_bytes(raw: str):
+    """Parse Docker stats size tokens such as '142.5MiB', '1GiB', '450kB', '0B'."""
+    if not raw:
+        return None
+    m = SIZE_RE.match(raw.strip())
+    if not m:
+        return None
+    val = float(m.group(1))
+    unit = (m.group(2) or "").lower()
+    mult = UNIT_MULT.get(unit)
+    if mult is None:
+        return None
+    return int(round(val * mult))
+
+
+def parse_mem_usage(mem_usage: str):
+    """Parse '142.5MiB / 1GiB' into (used_bytes, limit_bytes)."""
+    parts = (mem_usage or "").split("/")
+    if len(parts) != 2:
+        return None, None
+    return parse_size_bytes(parts[0]), parse_size_bytes(parts[1])
+
+
+def parse_percent(raw: str):
+    if not raw:
+        return None
+    s = raw.strip().rstrip("%").strip()
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def escape_label(val: str) -> str:
+    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def render_prometheus(records, inspect_records=None) -> str:
+    lines = [
+        "# HELP homelab_container_running Whether a Docker container is currently running (1=running, 0=stopped).",
+        "# TYPE homelab_container_running gauge",
+        "# HELP homelab_container_memory_bytes Current memory usage of each running Docker container in bytes.",
+        "# TYPE homelab_container_memory_bytes gauge",
+        "# HELP homelab_container_memory_limit_bytes Effective memory limit of each running Docker container in bytes.",
+        "# TYPE homelab_container_memory_limit_bytes gauge",
+        "# HELP homelab_container_cpu_percent Instantaneous CPU usage percentage of each running Docker container.",
+        "# TYPE homelab_container_cpu_percent gauge",
+        "# HELP homelab_container_restarts_total Total restart count reported by Docker for each container.",
+        "# TYPE homelab_container_restarts_total counter",
+        "# HELP homelab_container_oom_killed Whether Docker reports the container was OOM-killed (1=yes, 0=no).",
+        "# TYPE homelab_container_oom_killed gauge",
+    ]
+    inspect_by_name = {}
+    for irec in inspect_records or []:
+        iname = (irec.get("name") or "").lstrip("/").strip()
+        if iname:
+            inspect_by_name[iname] = irec
+
+    stats_by_name = {}
+    for rec in records or []:
+        name = (rec.get("Name") or "").lstrip("/").strip()
+        if name:
+            stats_by_name[name] = rec
+
+    all_names = sorted(set(stats_by_name.keys()) | set(inspect_by_name.keys()))
+    for name in all_names:
+        lbl = f'container="{escape_label(name)}"'
+        rec = stats_by_name.get(name)
+        irec = inspect_by_name.get(name)
+
+        running = 1 if (irec["running"] if irec is not None else True) else 0
+        lines.append(f"homelab_container_running{{{lbl}}} {running}")
+
+        if rec is not None:
+            used, limit = parse_mem_usage(rec.get("MemUsage") or "")
+            if used is not None:
+                lines.append(f"homelab_container_memory_bytes{{{lbl}}} {used}")
+            if limit is not None:
+                lines.append(f"homelab_container_memory_limit_bytes{{{lbl}}} {limit}")
+            cpu = parse_percent(rec.get("CPUPerc") or "")
+            if cpu is not None:
+                lines.append(f"homelab_container_cpu_percent{{{lbl}}} {cpu:.2f}")
+
+        if irec is not None:
+            lines.append(f"homelab_container_restarts_total{{{lbl}}} {int(irec['restarts'])}")
+            lines.append(f"homelab_container_oom_killed{{{lbl}}} {1 if irec['oom_killed'] else 0}")
+
+    return "\n".join(lines) + "\n"
+
+
+def parse_inspect_lines(output: str):
+    """Parse tab-separated `docker inspect` rows: name, running, restarts, oom_killed."""
+    records = []
+    for raw in (output or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split("\t")
+        if len(parts) < 4:
+            continue
+        name = parts[0].lstrip("/").strip()
+        if not name:
+            continue
+        try:
+            restarts = int(parts[2])
+        except ValueError:
+            restarts = 0
+        records.append({
+            "name": name,
+            "running": parts[1].strip().lower() == "true",
+            "restarts": restarts,
+            "oom_killed": parts[3].strip().lower() == "true",
+        })
+    return records
+
+
+def collect_docker_inspect():
+    ps_proc = subprocess.run(
+        ["/usr/bin/docker", "ps", "-aq"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if ps_proc.returncode != 0:
+        return []
+    ids = [cid.strip() for cid in (ps_proc.stdout or "").splitlines() if cid.strip()]
+    if not ids:
+        return []
+    insp_proc = subprocess.run(
+        [
+            "/usr/bin/docker",
+            "inspect",
+            "--format",
+            "{{.Name}}\t{{.State.Running}}\t{{.RestartCount}}\t{{.State.OOMKilled}}",
+        ]
+        + ids,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if insp_proc.returncode != 0:
+        return []
+    return parse_inspect_lines(insp_proc.stdout)
+
+
+def collect_docker_stats():
+    proc = subprocess.run(
+        ["/usr/bin/docker", "stats", "--no-stream", "--format", "{{json .}}"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if proc.returncode != 0:
+        print(f"ERROR: docker stats failed (rc={proc.returncode}): {proc.stderr.strip()}", file=sys.stderr)
+        return None
+    records = []
+    for line in (proc.stdout or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return records
+
+
+def write_atomic(path: pathlib.Path, content: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".docker_containers.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def main():
+    records = collect_docker_stats()
+    if records is None:
+        return 1
+    inspect_records = collect_docker_inspect()
+    write_atomic(TEXTFILE_PATH, render_prometheus(records, inspect_records))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

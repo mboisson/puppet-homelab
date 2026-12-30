@@ -1,0 +1,17 @@
+<%- |
+  String[1] $compose_file,
+| -%>
+# Managed by Puppet (homelab::homeassistant)
+[Unit]
+Description=Pull and recreate Home Assistant containers if a newer image is available
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker compose -f <%= $compose_file %> pull --quiet
+ExecStart=/usr/bin/docker compose -f <%= $compose_file %> up -d --remove-orphans
+ExecStartPost=-/usr/bin/docker image prune -f --filter "until=168h"
+StandardOutput=journal
+StandardError=journal

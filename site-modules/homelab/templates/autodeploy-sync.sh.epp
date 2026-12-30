@@ -1,0 +1,396 @@
+<%- |
+  String[1]        $repo_dir,
+  String           $repo_url,
+  String[1]        $branch,
+  String           $config_repo_url,
+  String[1]        $config_repo_dir,
+  String[1]        $config_repo_branch,
+  String[1]        $deploy_key_path,
+  String[1]        $config_deploy_key_path,
+  String[1]        $known_hosts_file,
+  Boolean          $verify_signature,
+  Boolean          $config_verify_signature,
+  Boolean          $pre_merge_validate,
+  String[1]        $gnupg_dir,
+  String[1]        $config_gnupg_dir,
+  Array[String[1]] $allowed_gpg_fingerprints,
+  Array[String[1]] $config_allowed_gpg_fingerprints,
+  Boolean          $am_enabled,
+  Integer[1,65535] $am_port,
+| -%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Managed by Puppet (homelab::autodeploy)
+# Pulls updates from the code repo (and optional separate private config repo),
+# verifies GPG commit signatures BEFORE checking out, runs pre-merge YAML/PKCS7/
+# ERB/Puppet/EPP validation in detached worktrees, applies masterless Puppet,
+# emits Prometheus textfile metrics, and notifies Alertmanager on failure.
+
+REPO_DIR="<%= $repo_dir %>"
+REPO_URL="<%= $repo_url %>"
+BRANCH="<%= $branch %>"
+CONFIG_REPO_URL="<%= $config_repo_url %>"
+CONFIG_REPO_DIR="<%= $config_repo_dir %>"
+CONFIG_REPO_BRANCH="<%= $config_repo_branch %>"
+DEPLOY_KEY="<%= $deploy_key_path %>"
+CONFIG_DEPLOY_KEY="<%= $config_deploy_key_path %>"
+KNOWN_HOSTS="<%= $known_hosts_file %>"
+VERIFY_SIGNATURE="<%= $verify_signature ? { true => 'true', default => 'false' } %>"
+CONFIG_VERIFY_SIGNATURE="<%= $config_verify_signature ? { true => 'true', default => 'false' } %>"
+PRE_MERGE_VALIDATE="<%= $pre_merge_validate ? { true => 'true', default => 'false' } %>"
+GNUPG_DIR="<%= $gnupg_dir %>"
+CONFIG_GNUPG_DIR="<%= $config_gnupg_dir %>"
+ALLOWED_FPRS_CSV="<%= $allowed_gpg_fingerprints.join(',') %>"
+CONFIG_ALLOWED_FPRS_CSV="<%= $config_allowed_gpg_fingerprints.join(',') %>"
+AM_ENABLED="<%= $am_enabled ? { true => 'true', default => 'false' } %>"
+AM_PORT="<%= $am_port %>"
+LOCK_FILE="/run/lock/puppet-homelab-sync.lock"
+STATE_DIR="/var/lib/puppet-homelab-sync"
+STATE_FILE="${STATE_DIR}/last_applied_sha"
+FAIL_FLAG="${STATE_DIR}/last_failed"
+PROM_DIR="/var/lib/prometheus/node-exporter"
+PROM_FILE="${PROM_DIR}/puppet_sync.prom"
+FORCE="false"
+TMP_WT=""
+TMP_WT_REPO=""
+SYNC_STAGE="init"
+SKIP_REPORT="false"
+
+if [[ "${1:-}" == "--force" ]]; then
+  FORCE="true"
+fi
+
+write_prom_metrics() {
+  local ok="$1"
+  local now_ts
+  now_ts="$(date +%s)"
+  local last_ok_ts=""
+  if [[ "${ok}" == "1" ]]; then
+    last_ok_ts="${now_ts}"
+  elif [[ -f "${PROM_FILE}" ]]; then
+    last_ok_ts="$(awk '/^homelab_puppet_sync_last_success_timestamp / { print $2; exit }' "${PROM_FILE}" 2>/dev/null || true)"
+  fi
+
+  if [[ ! -d "${PROM_DIR}" ]]; then
+    return 0
+  fi
+
+  local tmp_prom
+  tmp_prom="$(mktemp "${PROM_DIR}/.puppet_sync.XXXXXX.tmp" 2>/dev/null || true)"
+  if [[ -z "${tmp_prom}" ]]; then
+    return 0
+  fi
+
+  {
+    printf '# HELP homelab_puppet_sync_ok Whether the latest puppet-homelab-sync run succeeded (1=ok, 0=failed).\n'
+    printf '# TYPE homelab_puppet_sync_ok gauge\n'
+    printf 'homelab_puppet_sync_ok %s\n' "${ok}"
+    printf '# HELP homelab_puppet_sync_last_run_timestamp Unix timestamp of the latest puppet-homelab-sync run.\n'
+    printf '# TYPE homelab_puppet_sync_last_run_timestamp gauge\n'
+    printf 'homelab_puppet_sync_last_run_timestamp %s\n' "${now_ts}"
+    if [[ -n "${last_ok_ts}" ]]; then
+      printf '# HELP homelab_puppet_sync_last_success_timestamp Unix timestamp of the last successful puppet-homelab-sync run.\n'
+      printf '# TYPE homelab_puppet_sync_last_success_timestamp gauge\n'
+      printf 'homelab_puppet_sync_last_success_timestamp %s\n' "${last_ok_ts}"
+    fi
+  } > "${tmp_prom}" 2>/dev/null || { rm -f "${tmp_prom}"; return 0; }
+
+  chmod 0644 "${tmp_prom}" 2>/dev/null || true
+  mv -f "${tmp_prom}" "${PROM_FILE}" 2>/dev/null || rm -f "${tmp_prom}"
+}
+
+notify_alertmanager() {
+  local action="$1"
+  local detail="${2:-}"
+  if [[ "${AM_ENABLED}" != "true" ]]; then
+    return 0
+  fi
+  python3 - "${AM_PORT}" "${action}" "${detail}" <<'PY' >/dev/null 2>&1 || true
+import datetime, json, socket, sys, urllib.request
+port, action, detail = sys.argv[1], sys.argv[2], sys.argv[3]
+now = datetime.datetime.now(datetime.timezone.utc)
+alert = {
+    "labels": {
+        "alertname": "HomelabPuppetSyncFailed",
+        "severity": "warning",
+        "category": "autodeploy",
+        "source": "puppet-homelab-sync",
+        "instance": socket.gethostname(),
+    },
+    "annotations": {
+        "summary": f"puppet-homelab-sync failed ({detail})" if action == "fire" else "puppet-homelab-sync recovered",
+        "description": (
+            f"GitOps auto-deploy failed during stage '{detail}'. "
+            "Inspect with: journalctl -u puppet-homelab-sync -n 80"
+        ),
+    },
+}
+if action == "resolve":
+    alert["endsAt"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+else:
+    alert["startsAt"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    alert["endsAt"] = (now + datetime.timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+req = urllib.request.Request(
+    f"http://127.0.0.1:{port}/api/v2/alerts",
+    data=json.dumps([alert]).encode("utf-8"),
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+urllib.request.urlopen(req, timeout=5).read()
+PY
+}
+
+cleanup_wt() {
+  if [[ -n "${TMP_WT}" && -d "${TMP_WT}" ]]; then
+    if [[ -n "${TMP_WT_REPO}" && -d "${TMP_WT_REPO}/.git" ]]; then
+      git -C "${TMP_WT_REPO}" worktree remove --force "${TMP_WT}" >/dev/null 2>&1 || rm -rf "${TMP_WT}"
+      git -C "${TMP_WT_REPO}" worktree prune >/dev/null 2>&1 || true
+    else
+      rm -rf "${TMP_WT}"
+    fi
+  fi
+  TMP_WT=""
+  TMP_WT_REPO=""
+}
+
+# Invoked indirectly via `trap on_exit EXIT` below.
+# shellcheck disable=SC2317
+on_exit() {
+  local exit_code=$?
+  cleanup_wt
+  if [[ "${SKIP_REPORT}" == "true" ]]; then
+    return "${exit_code}"
+  fi
+  install -d -m 0750 -o root -g root "${STATE_DIR}" 2>/dev/null || true
+  if [[ "${exit_code}" -ne 0 ]]; then
+    write_prom_metrics 0 || true
+    printf '%s\n' "${SYNC_STAGE}" > "${FAIL_FLAG}" 2>/dev/null || true
+    notify_alertmanager "fire" "${SYNC_STAGE} (exit ${exit_code})" || true
+  else
+    write_prom_metrics 1 || true
+    if [[ -f "${FAIL_FLAG}" ]]; then
+      rm -f "${FAIL_FLAG}" 2>/dev/null || true
+      notify_alertmanager "resolve" "recovered" || true
+    fi
+  fi
+  return "${exit_code}"
+}
+trap on_exit EXIT
+
+verify_commit_sig() {
+  local target_dir="$1"
+  local target_ref="$2"
+  local target_sha="$3"
+  local keyring_dir="$4"
+  local allowed_csv="$5"
+  local raw_sig validsig_line sig_fpr primary_fpr matched allowed allowed_upper
+  local -a allowed_list=()
+
+  if [[ ! -d "${keyring_dir}" ]]; then
+    echo "ERROR: GnuPG keyring directory missing at ${keyring_dir}" >&2
+    exit 1
+  fi
+
+  if ! raw_sig="$(GNUPGHOME="${keyring_dir}" git -C "${target_dir}" verify-commit --raw "${target_sha}" 2>&1)"; then
+    echo "ERROR: GPG signature verification failed for ${target_ref} (${target_sha}):" >&2
+    echo "${raw_sig}" >&2
+    exit 1
+  fi
+
+  validsig_line="$(echo "${raw_sig}" | awk '/^\[GNUPG:\] VALIDSIG / { print; exit }')"
+  if [[ -z "${validsig_line}" ]]; then
+    echo "ERROR: No VALIDSIG status returned for ${target_ref} (${target_sha}):" >&2
+    echo "${raw_sig}" >&2
+    exit 1
+  fi
+
+  if [[ -z "${allowed_csv}" ]]; then
+    echo "ERROR: verify_signature is enabled for ${target_dir} but allowed GPG fingerprints list is empty; refusing to auto-deploy." >&2
+    exit 1
+  fi
+
+  IFS=',' read -r -a allowed_list <<< "${allowed_csv}"
+  sig_fpr="$(echo "${validsig_line}" | awk '{ print toupper($3) }')"
+  primary_fpr="$(echo "${validsig_line}" | awk '{ print toupper($12) }')"
+  matched="false"
+  for allowed in "${allowed_list[@]}"; do
+    allowed_upper="${allowed^^}"
+    if [[ -n "${allowed_upper}" && ( "${sig_fpr}" == "${allowed_upper}" || "${primary_fpr}" == "${allowed_upper}" ) ]]; then
+      matched="true"
+      break
+    fi
+  done
+
+  if [[ "${matched}" != "true" ]]; then
+    echo "ERROR: Commit ${target_sha} in ${target_dir} signed by untrusted fingerprint (sig=${sig_fpr}, primary=${primary_fpr})" >&2
+    exit 1
+  fi
+
+  echo "Verified GPG signature on ${target_ref} (${target_sha}) using ${keyring_dir}."
+}
+
+validate_yaml_and_eyaml_dir() {
+  local wt_dir="$1"
+  local check_templates="$2"
+  local ruby_bin="/opt/puppetlabs/puppet/bin/ruby"
+  if [[ ! -x "${ruby_bin}" ]]; then
+    ruby_bin="$(command -v ruby)"
+  fi
+
+  "${ruby_bin}" -ryaml -rerb -rbase64 -ropenssl - "${wt_dir}" "${check_templates}" <<'RUBY'
+    wt = ARGV[0]
+    check_templates = (ARGV[1] == "true")
+
+    yaml_files = []
+    hiera_file = File.join(wt, "hiera.yaml")
+    yaml_files << hiera_file if File.exist?(hiera_file)
+    yaml_files.concat(Dir.glob(File.join(wt, "data/**/*.{yaml,eyaml}")).sort)
+    yaml_files.each { |p| YAML.safe_load_file(p) }
+
+    walk = lambda do |obj, key_path|
+      case obj
+      when Hash
+        obj.each { |k, v| walk.call(v, "#{key_path}.#{k}") }
+      when Array
+        obj.each_with_index { |v, idx| walk.call(v, "#{key_path}[#{idx}]") }
+      when String
+        next unless obj.include?("ENC[")
+        m = obj.match(/\AENC\[PKCS7,([A-Za-z0-9+\/=]+)\]\z/)
+        abort "Invalid single-line PKCS7 format at #{key_path}" unless m
+        OpenSSL::PKCS7.new(Base64.strict_decode64(m[1]))
+      end
+    end
+    yaml_files.select { |p| p.end_with?(".eyaml") }.each do |ef|
+      walk.call(YAML.safe_load_file(ef), ef)
+    end
+
+    if check_templates
+      Dir.glob(File.join(wt, "site-modules/homelab/templates/*.erb")).sort.each do |erb_path|
+        src = ERB.new(File.read(erb_path), trim_mode: "-").src
+        RubyVM::InstructionSequence.compile(src, erb_path)
+      end
+    end
+RUBY
+}
+
+sync_repo() {
+  local target_dir="$1"
+  local target_url="$2"
+  local target_branch="$3"
+  local target_key="$4"
+  local is_code_repo="$5"
+  local verify_sig="$6"
+  local keyring_dir="$7"
+  local allowed_csv="$8"
+  local current_url local_sha remote_ref remote_sha puppet_bin
+
+  if [[ ! -d "${target_dir}/.git" ]]; then
+    echo "ERROR: Git repository not found at ${target_dir}" >&2
+    exit 1
+  fi
+
+  if [[ "${target_url}" == git@* || "${target_url}" == ssh://* ]]; then
+    if [[ ! -r "${target_key}" ]]; then
+      echo "ERROR: SSH deploy key not readable at ${target_key}" >&2
+      exit 1
+    fi
+    export GIT_SSH_COMMAND="ssh -i ${target_key} -o IdentitiesOnly=yes -o UserKnownHostsFile=${KNOWN_HOSTS} -o StrictHostKeyChecking=yes -o BatchMode=yes"
+  else
+    unset GIT_SSH_COMMAND
+  fi
+
+  if [[ -n "${target_url}" ]]; then
+    current_url="$(git -C "${target_dir}" remote get-url origin 2>/dev/null || true)"
+    if [[ "${current_url}" != "${target_url}" ]]; then
+      git -C "${target_dir}" remote set-url origin "${target_url}"
+    fi
+  fi
+
+  SYNC_STAGE="git-fetch"
+  git -C "${target_dir}" fetch --quiet origin "${target_branch}"
+
+  local_sha="$(git -C "${target_dir}" rev-parse HEAD)"
+  remote_ref="origin/${target_branch}"
+  remote_sha="$(git -C "${target_dir}" rev-parse "${remote_ref}")"
+
+  SYNC_STAGE="worktree-clean-check"
+  if [[ -n "$(git -C "${target_dir}" status --porcelain --untracked-files=no)" ]]; then
+    echo "ERROR: Local uncommitted changes in ${target_dir}; refusing to auto-deploy." >&2
+    exit 1
+  fi
+
+  if [[ "${verify_sig}" == "true" ]]; then
+    SYNC_STAGE="gpg-verify"
+    verify_commit_sig "${target_dir}" "${remote_ref}" "${remote_sha}" "${keyring_dir}" "${allowed_csv}"
+  fi
+
+  if [[ "${local_sha}" != "${remote_sha}" ]]; then
+    if [[ "${PRE_MERGE_VALIDATE}" == "true" ]]; then
+      SYNC_STAGE="pre-merge-validate"
+      echo "Validating candidate commit ${remote_sha:0:8} in ${target_dir}..."
+      git -C "${target_dir}" worktree prune >/dev/null 2>&1 || true
+      TMP_WT_REPO="${target_dir}"
+      TMP_WT="$(mktemp -d /tmp/puppet-homelab-validate.XXXXXX)"
+      git -C "${target_dir}" worktree add --detach --quiet "${TMP_WT}" "${remote_sha}"
+
+      validate_yaml_and_eyaml_dir "${TMP_WT}" "${is_code_repo}"
+
+      if [[ "${is_code_repo}" == "true" ]]; then
+        puppet_bin="/opt/puppetlabs/bin/puppet"
+        if [[ ! -x "${puppet_bin}" ]]; then
+          puppet_bin="$(command -v puppet)"
+        fi
+        "${puppet_bin}" parser validate "${TMP_WT}/manifests/site.pp" "${TMP_WT}/site-modules/homelab/manifests/"*.pp
+        "${puppet_bin}" epp validate "${TMP_WT}/site-modules/homelab/templates/"*.epp
+      fi
+
+      cleanup_wt
+      echo "Pre-merge validation passed for ${remote_sha:0:8}."
+    fi
+
+    SYNC_STAGE="git-merge"
+    echo "Updating ${target_dir} from ${local_sha:0:8} to ${remote_sha:0:8}..."
+    git -C "${target_dir}" merge --ff-only "${remote_sha}"
+  fi
+
+  SYNCED_SHA="${remote_sha}"
+}
+
+exec 9>"${LOCK_FILE}"
+if ! flock -n 9; then
+  echo "Another puppet-homelab-sync run is already in progress; exiting."
+  SKIP_REPORT="true"
+  exit 0
+fi
+
+SYNC_STAGE="preflight"
+SYNCED_SHA=""
+sync_repo "${REPO_DIR}" "${REPO_URL}" "${BRANCH}" "${DEPLOY_KEY}" "true" "${VERIFY_SIGNATURE}" "${GNUPG_DIR}" "${ALLOWED_FPRS_CSV}"
+CODE_SHA="${SYNCED_SHA}"
+COMBINED_SHA="${CODE_SHA}"
+
+if [[ -n "${CONFIG_REPO_URL}" ]]; then
+  sync_repo "${CONFIG_REPO_DIR}" "${CONFIG_REPO_URL}" "${CONFIG_REPO_BRANCH}" "${CONFIG_DEPLOY_KEY}" "false" "${CONFIG_VERIFY_SIGNATURE}" "${CONFIG_GNUPG_DIR}" "${CONFIG_ALLOWED_FPRS_CSV}"
+  COMBINED_SHA="${CODE_SHA}:${SYNCED_SHA}"
+fi
+
+LAST_APPLIED_SHA="$(cat "${STATE_FILE}" 2>/dev/null || true)"
+if [[ "${LAST_APPLIED_SHA}" == "${COMBINED_SHA}" && "${FORCE}" != "true" ]]; then
+  exit 0
+fi
+
+# Sync updated eyaml public key from config repo (preferred) or code repo.
+for key_src in "${CONFIG_REPO_DIR}/keys/public_key.pkcs7.pem" "${REPO_DIR}/keys/public_key.pkcs7.pem"; do
+  if [[ -f "${key_src}" ]]; then
+    install -m 0644 -o root -g root "${key_src}" /etc/puppetlabs/puppet/eyaml/public_key.pkcs7.pem
+    break
+  fi
+done
+
+SYNC_STAGE="puppet-apply"
+echo "Running Puppet apply..."
+"${REPO_DIR}/scripts/apply.sh" --config-dir "${CONFIG_REPO_DIR}"
+
+install -d -m 0750 -o root -g root "${STATE_DIR}"
+printf '%s\n' "${COMBINED_SHA}" > "${STATE_FILE}"

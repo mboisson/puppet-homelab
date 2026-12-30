@@ -1,0 +1,1705 @@
+#!/usr/bin/env python3
+"""Check system health, required reboots, and available updates; email via SMTP.
+
+Managed by Puppet (homelab::update_alerts).
+
+Checks:
+  1. Failed systemd units (catches failed auto-deploys, scrapers, or daemons)
+  2. Disk space usage & read-only mounts on configured mountpoints (default: / >= 85%)
+  3. SMART / NVMe drive health & self-test logs (via smartctl)
+  4. Kernel storage / NVMe / SATA / filesystem I/O errors (journalctl -k, last 26h)
+  5. ZFS pool health (auto-checked if zpool is installed)
+  6. Pending kernel/library reboot (/var/run/reboot-required)
+  7. Home Assistant Core latest GitHub release vs running Docker containers
+  8. VictoriaMetrics & AdGuard Home latest GitHub releases vs installed binaries
+  9. Pending APT package upgrades
+
+Deduplicates alerts using /var/lib/homelab-update-check/last_alert.json:
+  - Health alerts remind every health_remind_interval_days (default 1)
+  - Update/reboot-only reports remind every remind_interval_days (default 7)
+  - Any change in findings sends immediately
+
+Usage:
+  homelab-update-check            # normal daily check (sends email if needed)
+  homelab-update-check --dry-run  # print report to stdout without emailing
+  homelab-update-check --test     # send a test email to verify SMTP settings
+"""
+
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import smtplib
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+
+CONFIG_PATH = pathlib.Path("/etc/homelab/update-alerts.json")
+STATE_PATH = pathlib.Path("/var/lib/homelab-update-check/last_alert.json")
+REMOTE_ACCESS_STATE_PATH = pathlib.Path("/var/lib/homelab-update-check/remote_access_since.json")
+
+
+def fetch_github_latest_tag(repo):
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "puppet-homelab-update-check",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        return data.get("tag_name")
+
+
+def fetch_github_latest_path_commit(repo, path, branch="master"):
+    qs = urllib.parse.urlencode({"path": path, "sha": branch, "per_page": 1})
+    url = f"https://api.github.com/repos/{repo}/commits?{qs}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "puppet-homelab-update-check",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        if isinstance(data, list) and data and isinstance(data[0], dict):
+            return data[0].get("sha")
+    return None
+
+
+def check_failed_units():
+    try:
+        out = subprocess.check_output(
+            [
+                "/usr/bin/systemctl",
+                "list-units",
+                "--failed",
+                "--plain",
+                "--no-legend",
+                "--no-pager",
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        return []
+    units = []
+    for line in out.splitlines():
+        parts = line.split()
+        if parts:
+            units.append(parts[0])
+    return sorted(set(units))
+
+
+def check_disk_usage(paths, warn_percent):
+    findings = []
+    for path in paths:
+        try:
+            usage = shutil.disk_usage(path)
+        except OSError:
+            continue
+        if usage.total <= 0:
+            continue
+        used_pct = (usage.used / usage.total) * 100.0
+        if used_pct >= warn_percent:
+            free_gb = usage.free / (1024 ** 3)
+            findings.append(
+                f"Disk {path}: {used_pct:.1f}% used ({free_gb:.1f} GiB free, threshold {warn_percent}%)"
+            )
+    return findings
+
+
+def parse_smartctl_json(name, data):
+    findings = []
+    status = data.get("smart_status") or {}
+    if status.get("passed") is False:
+        findings.append(f"SMART FAILED on {name}")
+
+    nvme = data.get("nvme_smart_health_information_log") or {}
+    if nvme:
+        if nvme.get("critical_warning", 0) != 0:
+            findings.append(
+                f"NVMe {name}: critical_warning={nvme['critical_warning']}"
+            )
+        pct_used = nvme.get("percentage_used", 0)
+        if isinstance(pct_used, (int, float)) and pct_used >= 90:
+            findings.append(f"NVMe {name}: wear level {pct_used}% used")
+        media_errs = nvme.get("media_errors", 0)
+        if isinstance(media_errs, int) and media_errs > 0:
+            findings.append(f"NVMe {name}: {media_errs} media errors")
+        avail_spare = nvme.get("available_spare")
+        spare_thresh = nvme.get("available_spare_threshold")
+        if (
+            isinstance(avail_spare, (int, float))
+            and isinstance(spare_thresh, (int, float))
+            and spare_thresh > 0
+            and avail_spare < spare_thresh
+        ):
+            findings.append(
+                f"NVMe {name}: available_spare={avail_spare}% below threshold {spare_thresh}%"
+            )
+
+    nvme_tests = (data.get("nvme_self_test_log") or {}).get("table") or []
+    if nvme_tests:
+        latest = nvme_tests[0]
+        res = (latest.get("self_test_result") or {}).get("value", 0)
+        res_str = (latest.get("self_test_result") or {}).get("string", "")
+        if isinstance(res, int) and res not in (0, 1, 2, 15):
+            findings.append(f"NVMe {name}: latest self-test failed ({res_str or res})")
+
+    ata_table = (data.get("ata_smart_attributes") or {}).get("table") or []
+    for attr in ata_table:
+        attr_name = attr.get("name", "")
+        raw_val = (attr.get("raw") or {}).get("value", 0)
+        if attr_name in (
+            "Reallocated_Sector_Ct",
+            "Reallocated_Event_Count",
+            "Current_Pending_Sector",
+            "Offline_Uncorrectable",
+            "Reported_Uncorrect",
+            "UDMA_CRC_Error_Count",
+        ) and isinstance(raw_val, int) and raw_val > 0:
+            findings.append(f"SMART {name}: {attr_name}={raw_val}")
+
+    ata_tests = ((data.get("ata_smart_self_test_log") or {}).get("standard") or {}).get("table") or []
+    if ata_tests:
+        latest = ata_tests[0]
+        st = latest.get("status") or {}
+        if st.get("passed") is False:
+            findings.append(
+                f"SMART {name}: latest self-test failed ({st.get('string', 'error')})"
+            )
+
+    return findings
+
+
+def check_smart_health():
+    smartctl = shutil.which("smartctl") or "/usr/sbin/smartctl"
+    if not pathlib.Path(smartctl).exists():
+        return []
+
+    try:
+        scan_proc = subprocess.run(
+            [smartctl, "--scan-open", "-j"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        scan_data = json.loads(scan_proc.stdout or "{}")
+    except Exception:
+        return []
+
+    findings = []
+    for dev in scan_data.get("devices") or []:
+        name = dev.get("name")
+        if not name:
+            continue
+        cmd = [smartctl, "-H", "-A", "-l", "selftest", "-j"]
+        if dev.get("type"):
+            cmd.extend(["-d", dev["type"]])
+        cmd.append(name)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            data = json.loads(proc.stdout or "{}")
+        except Exception:
+            continue
+        findings.extend(parse_smartctl_json(name, data))
+
+    return findings
+
+
+KERNEL_STORAGE_ERROR_RE = re.compile(
+    r"(?:"
+    r"blk_update_request:\s*I/O error|"
+    r"I/O error,\s*dev\s+\S+|"
+    r"Sense Key\s*:\s*(?:Medium Error|Hardware Error|Aborted Command)|"
+    r"Unrecovered read error|"
+    r"nvme\d+[^\n]*(?:I/O\s+tag|timeout|resetting controller|controller is down|critical|failed)|"
+    r"EXT4-fs error|"
+    r"Remounting filesystem read-only|"
+    r"XFS\s*\([^)]+\):\s*(?:I/O error|corruption|Force shutdown)|"
+    r"BTRFS error"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def parse_kernel_storage_errors(lines, max_examples=5):
+    """Extract unique kernel block/NVMe/SATA/filesystem I/O error lines."""
+    matched = []
+    seen_normalized = set()
+    total = 0
+    for raw in lines:
+        line = raw.strip()
+        if not line or not KERNEL_STORAGE_ERROR_RE.search(line):
+            continue
+        total += 1
+        # Strip leading timestamps/kernel uptime prefixes for deduplication
+        norm = re.sub(r"^.*?kernel:\s*(\[\s*[\d.]+\]\s*)?", "", line)
+        norm = re.sub(r"sector \d+", "sector <N>", norm)
+        norm = re.sub(r"tag#\d+", "tag#<N>", norm)
+        if norm not in seen_normalized:
+            seen_normalized.add(norm)
+            if len(matched) < max_examples:
+                matched.append(line)
+    if total == 0:
+        return []
+    header = f"Kernel logged {total} storage/filesystem I/O error(s) in the last 26h:"
+    return [header] + [f"  {m}" for m in matched]
+
+
+def check_kernel_storage_errors():
+    journalctl = shutil.which("journalctl") or "/usr/bin/journalctl"
+    if not pathlib.Path(journalctl).exists():
+        return []
+    try:
+        proc = subprocess.run(
+            [journalctl, "-k", "--since", "26 hours ago", "--no-pager"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except Exception:
+        return []
+    return parse_kernel_storage_errors((proc.stdout or "").splitlines())
+
+
+def parse_readonly_mounts(mounts_text, paths):
+    wanted = set(paths or ["/"])
+    findings = []
+    for line in mounts_text.splitlines():
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        dev, mountpoint, fstype, opts = parts[0], parts[1], parts[2], parts[3]
+        if mountpoint in wanted and "ro" in opts.split(","):
+            findings.append(f"Filesystem {mountpoint} ({dev}, {fstype}) is mounted READ-ONLY")
+    return findings
+
+
+def check_readonly_mounts(paths):
+    mounts_path = pathlib.Path("/proc/mounts")
+    if not mounts_path.exists():
+        return []
+    try:
+        return parse_readonly_mounts(mounts_path.read_text(encoding="utf-8"), paths)
+    except OSError:
+        return []
+
+
+def parse_zpool_status_x(output):
+    text = (output or "").strip()
+    if not text:
+        return []
+    lower = text.lower()
+    if lower in ("all pools are healthy", "no pools available"):
+        return []
+    return [f"ZFS pool issue:\n{text}"]
+
+
+def check_zfs_pools():
+    zpool = shutil.which("zpool") or "/usr/sbin/zpool"
+    if not pathlib.Path(zpool).exists():
+        return []
+    try:
+        proc = subprocess.run(
+            [zpool, "status", "-x"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except Exception:
+        return []
+    return parse_zpool_status_x(proc.stdout)
+
+
+def check_backups(cfg):
+    if not cfg.get("backup_enabled"):
+        return []
+    targets = cfg.get("backup_targets") or []
+    if not targets:
+        return []
+
+    status_path = pathlib.Path(cfg.get("backup_status_file", "/var/lib/homelab-backup/status.json"))
+    max_age_hours = float(cfg.get("backup_max_age_hours", 36))
+    status = {}
+    if status_path.exists():
+        try:
+            status = json.loads(status_path.read_text(encoding="utf-8"))
+        except Exception:
+            status = {}
+
+    now = time.time()
+    findings = []
+    for target in targets:
+        entry = status.get(target)
+        if not entry:
+            findings.append(f"Backup ({target}): no backup recorded yet")
+            continue
+        if not entry.get("last_ok", False):
+            err = entry.get("last_error") or "unknown error"
+            findings.append(f"Backup ({target}): last run failed ({err})")
+            continue
+        if entry.get("last_drill_ok") is False:
+            d_err = entry.get("last_drill_error") or "restore drill failed"
+            findings.append(f"Backup ({target}): restore drill failed ({d_err})")
+        last_success = float(entry.get("last_success_ts", 0))
+        age_hours = (now - last_success) / 3600.0
+        if age_hours > max_age_hours:
+            findings.append(
+                f"Backup ({target}): last success was {age_hours:.1f}h ago (threshold {max_age_hours:.0f}h)"
+            )
+    return findings
+
+
+def check_hubitat_backups(cfg):
+    if not cfg.get("backup_enabled") or not cfg.get("backup_targets"):
+        return []
+    hubs = cfg.get("backup_hubitat_hubs") or []
+    if not hubs:
+        return []
+
+    status_path = pathlib.Path(cfg.get("backup_status_file", "/var/lib/homelab-backup/status.json"))
+    max_age_hours = float(cfg.get("backup_max_age_hours", 36))
+    hubs_status = {}
+    if status_path.exists():
+        try:
+            hubs_status = (json.loads(status_path.read_text(encoding="utf-8"))).get("hubitat") or {}
+        except Exception:
+            hubs_status = {}
+
+    now = time.time()
+    findings = []
+    for hub in hubs:
+        entry = hubs_status.get(hub)
+        if not entry:
+            findings.append(f"Hubitat backup ({hub}): no backup recorded yet")
+            continue
+        if not entry.get("last_ok", False):
+            err = entry.get("last_error") or "unknown error"
+            findings.append(f"Hubitat backup ({hub}): last download failed ({err})")
+            continue
+        last_success = float(entry.get("last_success_ts", 0))
+        age_hours = (now - last_success) / 3600.0
+        if age_hours > max_age_hours:
+            findings.append(
+                f"Hubitat backup ({hub}): last success was {age_hours:.1f}h ago (threshold {max_age_hours:.0f}h)"
+            )
+    return findings
+
+
+def parse_rdap_expiration(data, now_dt=None):
+    """Extract (expiry_dt, days_remaining) from an RDAP domain JSON payload."""
+    if now_dt is None:
+        now_dt = datetime.now(timezone.utc)
+    for ev in data.get("events") or []:
+        if (ev.get("eventAction") or "").lower() == "expiration":
+            raw = (ev.get("eventDate") or "").strip()
+            if not raw:
+                continue
+            try:
+                exp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                if exp.tzinfo is None:
+                    exp = exp.replace(tzinfo=timezone.utc)
+                days_left = (exp - now_dt).total_seconds() / 86400.0
+                return exp, days_left
+            except ValueError:
+                continue
+    return None, None
+
+
+def check_domain_expiry(domain, warn_days):
+    if not domain or not warn_days or int(warn_days) <= 0:
+        return None, None
+    url = f"https://rdap.org/domain/{domain}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/rdap+json, application/json",
+            "User-Agent": "puppet-homelab-update-check",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"Warning: RDAP lookup failed for {domain}: {exc}", file=sys.stderr)
+        return None, None
+
+    exp_dt, days_left = parse_rdap_expiration(data)
+    if exp_dt is None or days_left is None:
+        return None, None
+    if days_left <= float(warn_days):
+        sev = "critical" if days_left <= 14 else "warning"
+        return (
+            f"Domain {domain} expires in {days_left:.1f} days ({exp_dt.strftime('%Y-%m-%d')} UTC)",
+            sev,
+        )
+    return None, None
+
+
+def check_remote_access_duration(enabled, remind_days, state_path=REMOTE_ACCESS_STATE_PATH, now_ts=None, dry_run=False):
+    if now_ts is None:
+        now_ts = time.time()
+    if not enabled:
+        if not dry_run and state_path.exists():
+            try:
+                state_path.unlink()
+            except OSError:
+                pass
+        return None
+    if not remind_days or int(remind_days) <= 0:
+        return None
+
+    since_ts = None
+    if state_path.exists():
+        try:
+            since_ts = float(json.loads(state_path.read_text(encoding="utf-8")).get("since_ts", 0))
+        except Exception:
+            since_ts = None
+
+    if not since_ts or since_ts <= 0:
+        since_ts = now_ts
+        if not dry_run:
+            try:
+                state_path.parent.mkdir(parents=True, exist_ok=True)
+                state_path.write_text(json.dumps({"since_ts": since_ts}), encoding="utf-8")
+            except OSError:
+                pass
+
+    elapsed_days = (now_ts - since_ts) / 86400.0
+    if elapsed_days >= float(remind_days):
+        since_str = datetime.fromtimestamp(since_ts, tz=timezone.utc).strftime("%Y-%m-%d")
+        return (
+            f"homelab::remote_access has been enabled for {elapsed_days:.1f} days "
+            f"(since {since_str} UTC; reminder threshold {int(remind_days)}d). "
+            f"Set homelab::remote_access: false in data/common.yaml if you are back home."
+        )
+    return None
+
+
+def check_reboot_required():
+    marker = pathlib.Path("/var/run/reboot-required")
+    if not marker.exists():
+        return None
+    pkgs_file = pathlib.Path("/var/run/reboot-required.pkgs")
+    pkgs = []
+    if pkgs_file.exists():
+        pkgs = sorted({line.strip() for line in pkgs_file.read_text().splitlines() if line.strip()})
+    if pkgs:
+        return "System reboot required by: " + ", ".join(pkgs)
+    return "System reboot required (/var/run/reboot-required is present)."
+
+
+def check_victoriametrics(vm_bin_path):
+    bin_path = pathlib.Path(vm_bin_path)
+    if not bin_path.exists():
+        return None
+    resolved = str(bin_path.resolve())
+    m = re.search(r"(v\d+\.\d+\.\d+)$", resolved)
+    current = m.group(1) if m else None
+    if not current:
+        try:
+            out = subprocess.check_output([str(bin_path), "--version"], text=True, stderr=subprocess.STDOUT)
+            m2 = re.search(r"(v\d+\.\d+\.\d+)", out)
+            current = m2.group(1) if m2 else "unknown"
+        except Exception:
+            current = "unknown"
+
+    try:
+        latest = fetch_github_latest_tag("VictoriaMetrics/VictoriaMetrics")
+    except Exception as exc:
+        print(f"Warning: failed to query VictoriaMetrics latest release: {exc}", file=sys.stderr)
+        return None
+
+    if latest and latest != current:
+        return f"VictoriaMetrics: installed {current} -> latest {latest}"
+    return None
+
+
+def check_victorialogs(vl_bin_path):
+    bin_path = pathlib.Path(vl_bin_path)
+    if not bin_path.exists():
+        return None
+    resolved = str(bin_path.resolve())
+    m = re.search(r"(v\d+\.\d+\.\d+)$", resolved)
+    current = m.group(1) if m else None
+    if not current:
+        try:
+            out = subprocess.check_output([str(bin_path), "--version"], text=True, stderr=subprocess.STDOUT)
+            m2 = re.search(r"(v\d+\.\d+\.\d+)", out)
+            current = m2.group(1) if m2 else "unknown"
+        except Exception:
+            current = "unknown"
+
+    try:
+        latest = fetch_github_latest_tag("VictoriaMetrics/VictoriaLogs")
+    except Exception as exc:
+        print(f"Warning: failed to query VictoriaLogs latest release: {exc}", file=sys.stderr)
+        return None
+
+    if latest and latest != current:
+        return f"VictoriaLogs: installed {current} -> latest {latest}"
+    return None
+
+
+def check_adguardhome(ag_bin_path):
+    bin_path = pathlib.Path(ag_bin_path)
+    if not bin_path.exists():
+        return None
+    resolved = str(bin_path.resolve())
+    m = re.search(r"(v\d+\.\d+\.\d+)$", resolved)
+    current = m.group(1) if m else "unknown"
+    try:
+        latest = fetch_github_latest_tag("AdguardTeam/AdGuardHome")
+    except Exception as exc:
+        print(f"Warning: failed to query AdGuard Home latest release: {exc}", file=sys.stderr)
+        return None
+    if latest and latest != current:
+        return f"AdGuard Home: installed {current} -> latest {latest}"
+    return None
+
+
+def check_homeassistant(containers):
+    if not containers:
+        return []
+    try:
+        latest = fetch_github_latest_tag("home-assistant/core")
+    except Exception as exc:
+        print(f"Warning: failed to query Home Assistant latest release: {exc}", file=sys.stderr)
+        return []
+
+    if not latest:
+        return []
+
+    findings = []
+    for cname in containers:
+        try:
+            current = subprocess.check_output(
+                [
+                    "/usr/bin/docker",
+                    "inspect",
+                    "--format",
+                    "{{index .Config.Labels \"org.opencontainers.image.version\"}}",
+                    cname,
+                ],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except Exception:
+            continue
+        if current and current != latest:
+            findings.append(f"Home Assistant ({cname}): running {current} -> latest {latest}")
+    return findings
+
+
+OCI_MANIFEST_ACCEPT = ", ".join([
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+])
+
+
+def parse_docker_image_ref(image_ref):
+    """Parse an image reference into (registry_host, repository, tag)."""
+    ref = (image_ref or "").strip()
+    if "@" in ref:
+        ref = ref.split("@", 1)[0]
+    parts = ref.split("/")
+    if len(parts) > 1 and ("." in parts[0] or ":" in parts[0] or parts[0] == "localhost"):
+        registry = parts[0]
+        rest = "/".join(parts[1:])
+    else:
+        registry = "registry-1.docker.io"
+        rest = ref
+    if registry in ("docker.io", "index.docker.io"):
+        registry = "registry-1.docker.io"
+    if ":" in rest:
+        repo, tag = rest.rsplit(":", 1)
+    else:
+        repo, tag = rest, "latest"
+    if registry == "registry-1.docker.io" and "/" not in repo:
+        repo = f"library/{repo}"
+    return registry, repo, tag
+
+
+def fetch_oci_remote_digests(registry, repo, tag):
+    """Return (top_digest, set_of_valid_digests) from GHCR or Docker Hub via OCI v2."""
+    if registry == "ghcr.io":
+        token_url = f"https://ghcr.io/token?service=ghcr.io&scope=repository:{repo}:pull"
+    elif registry == "registry-1.docker.io":
+        token_url = f"https://auth.docker.io/token?service=registry.docker.io&scope=repository:{repo}:pull"
+    else:
+        return None, set()
+
+    tok_req = urllib.request.Request(token_url, headers={"User-Agent": "homelab-update-check/1.0"})
+    with urllib.request.urlopen(tok_req, timeout=15) as resp:
+        tok_data = json.loads(resp.read().decode("utf-8"))
+    token = tok_data.get("token") or tok_data.get("access_token")
+    if not token:
+        return None, set()
+
+    manifest_url = f"https://{registry}/v2/{repo}/manifests/{tag}"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": OCI_MANIFEST_ACCEPT,
+        "User-Agent": "homelab-update-check/1.0",
+    }
+    head_req = urllib.request.Request(manifest_url, method="HEAD", headers=headers)
+    with urllib.request.urlopen(head_req, timeout=15) as resp:
+        top_digest = (resp.headers.get("Docker-Content-Digest") or "").strip()
+
+    valid = set()
+    if top_digest:
+        valid.add(top_digest)
+
+    # Also collect child manifest digests for multi-arch indexes so local
+    # single-arch RepoDigests never produce false-positive update alerts.
+    try:
+        get_req = urllib.request.Request(manifest_url, method="GET", headers=headers)
+        with urllib.request.urlopen(get_req, timeout=15) as resp:
+            if not top_digest:
+                top_digest = (resp.headers.get("Docker-Content-Digest") or "").strip()
+                if top_digest:
+                    valid.add(top_digest)
+            body = json.loads(resp.read(262144).decode("utf-8"))
+            for item in body.get("manifests") or []:
+                d = (item.get("digest") or "").strip()
+                if d:
+                    valid.add(d)
+    except Exception:
+        pass
+
+    return top_digest, valid
+
+
+def get_container_repo_digests(container_name):
+    image_id = subprocess.check_output(
+        ["/usr/bin/docker", "inspect", "--format", "{{.Image}}", container_name],
+        text=True,
+        stderr=subprocess.DEVNULL,
+    ).strip()
+    if not image_id:
+        return set()
+    raw = subprocess.check_output(
+        ["/usr/bin/docker", "image", "inspect", "--format", "{{json .RepoDigests}}", image_id],
+        text=True,
+        stderr=subprocess.DEVNULL,
+    ).strip()
+    entries = json.loads(raw or "[]") or []
+    digests = set()
+    for entry in entries:
+        if "@" in entry:
+            digests.add(entry.rsplit("@", 1)[1].strip())
+    return digests
+
+
+def check_optional_docker_containers(entries):
+    findings = []
+    for item in entries or []:
+        label = item.get("label") or item.get("container") or "Container"
+        cname = item.get("container")
+        image = item.get("image")
+        compose_file = item.get("compose_file")
+        if not cname or not image:
+            continue
+        try:
+            local_digests = get_container_repo_digests(cname)
+        except Exception:
+            continue
+        if not local_digests:
+            continue
+        registry, repo, tag = parse_docker_image_ref(image)
+        try:
+            top_digest, valid_digests = fetch_oci_remote_digests(registry, repo, tag)
+        except Exception as exc:
+            print(f"Warning: failed to check image update for {label} ({image}): {exc}", file=sys.stderr)
+            continue
+        if not top_digest or not valid_digests:
+            continue
+        if local_digests.isdisjoint(valid_digests):
+            local_short = sorted(local_digests)[0][:19]
+            remote_short = top_digest[:19]
+            hint = (
+                f" (update: sudo docker compose -f {compose_file} pull && sudo docker compose -f {compose_file} up -d)"
+                if compose_file
+                else ""
+            )
+            findings.append(
+                f"{label} ({cname}): newer image available for {image} "
+                f"(local {local_short} -> remote {remote_short}){hint}"
+            )
+    return findings
+
+
+def parse_gpg_colons_expiry(colons_text, warn_days, now_ts=None):
+    """Parse `gpg --show-keys --with-colons` output for expired/expiring signing keys."""
+    if not warn_days or int(warn_days) <= 0:
+        return [], None
+    now_ts = float(time.time() if now_ts is None else now_ts)
+    warn_days = int(warn_days)
+    findings = []
+    worst_sev = None
+
+    current_rec = None
+    for raw in colons_text.splitlines():
+        fields = raw.split(":")
+        if not fields:
+            continue
+        rtype = fields[0]
+        if rtype in ("pub", "sub"):
+            validity = fields[1] if len(fields) > 1 else ""
+            keyid = fields[4] if len(fields) > 4 else ""
+            exp_raw = fields[6] if len(fields) > 6 else ""
+            caps = fields[11] if len(fields) > 11 else ""
+            current_rec = {
+                "type": rtype,
+                "validity": validity,
+                "keyid": keyid,
+                "exp_raw": exp_raw,
+                "caps": caps,
+                "fpr": keyid,
+            }
+            # Evaluate primary keys and signing subkeys
+            if rtype == "pub" or "s" in caps.lower():
+                if validity == "r":
+                    findings.append(f"GPG signing key {keyid} is REVOKED")
+                    worst_sev = "critical"
+                elif exp_raw.isdigit():
+                    exp_ts = int(exp_raw)
+                    days_left = (exp_ts - now_ts) / 86400.0
+                    exp_str = datetime.fromtimestamp(exp_ts, tz=timezone.utc).strftime("%Y-%m-%d")
+                    if days_left <= 0:
+                        findings.append(f"GPG signing key {keyid} EXPIRED on {exp_str}")
+                        worst_sev = "critical"
+                    elif days_left <= warn_days:
+                        findings.append(
+                            f"GPG signing key {keyid} expires in {days_left:.1f} days ({exp_str})"
+                        )
+                        if worst_sev != "critical":
+                            worst_sev = "critical" if days_left <= 7 else "warning"
+        elif rtype == "fpr" and current_rec is not None and len(fields) > 9:
+            current_rec["fpr"] = fields[9]
+    return findings, worst_sev
+
+
+def check_gpg_key_expiry(asc_path, warn_days):
+    if not asc_path or not warn_days or int(warn_days) <= 0:
+        return [], None
+    p = pathlib.Path(asc_path)
+    if not p.is_file():
+        return [], None
+    gpg_bin = shutil.which("gpg") or "/usr/bin/gpg"
+    if not pathlib.Path(gpg_bin).exists():
+        return [], None
+    try:
+        with tempfile.TemporaryDirectory(prefix="homelab-gpg-chk-") as tmp_home:
+            env = dict(os.environ, GNUPGHOME=tmp_home)
+            proc = subprocess.run(
+                [gpg_bin, "--batch", "--show-keys", "--with-colons", str(p)],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                env=env,
+            )
+            if proc.returncode != 0 or not proc.stdout:
+                return [], None
+            return parse_gpg_colons_expiry(proc.stdout, warn_days)
+    except Exception:
+        return [], None
+
+
+def parse_x509_enddate(enddate_output, warn_days, label="hiera-eyaml PKCS7 cert", now_dt=None):
+    """Parse `openssl x509 -noout -enddate` output (e.g. 'notAfter=Dec 10 15:39:05 2076 GMT')."""
+    if not warn_days or int(warn_days) <= 0:
+        return None, None
+    m = re.search(r"notAfter=(.+)", enddate_output or "")
+    if not m:
+        return None, None
+    raw_date = m.group(1).strip()
+    try:
+        exp_dt = datetime.strptime(raw_date, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None, None
+    now_dt = now_dt or datetime.now(timezone.utc)
+    days_left = (exp_dt - now_dt).total_seconds() / 86400.0
+    if days_left <= 0:
+        return f"{label} EXPIRED on {exp_dt.strftime('%Y-%m-%d')}", "critical"
+    if days_left <= int(warn_days):
+        sev = "critical" if days_left <= 7 else "warning"
+        return f"{label} expires in {days_left:.1f} days ({exp_dt.strftime('%Y-%m-%d')})", sev
+    return None, None
+
+
+def check_eyaml_cert_expiry(cert_path, warn_days):
+    if not cert_path or not warn_days or int(warn_days) <= 0:
+        return None, None
+    p = pathlib.Path(cert_path)
+    if not p.is_file():
+        return None, None
+    openssl_bin = shutil.which("openssl") or "/usr/bin/openssl"
+    if not pathlib.Path(openssl_bin).exists():
+        return None, None
+    try:
+        proc = subprocess.run(
+            [openssl_bin, "x509", "-in", str(p), "-noout", "-enddate"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if proc.returncode != 0:
+            return None, None
+        return parse_x509_enddate(proc.stdout, warn_days)
+    except Exception:
+        return None, None
+
+
+def check_router_backup(cfg):
+    if not cfg.get("backup_enabled") or not cfg.get("backup_router") or not cfg.get("backup_targets"):
+        return []
+    status_path = pathlib.Path(cfg.get("backup_status_file", "/var/lib/homelab-backup/status.json"))
+    if not status_path.exists():
+        return []
+    try:
+        data = json.loads(status_path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    entry = data.get("router")
+    if not isinstance(entry, dict):
+        return []
+    max_age_hrs = int(cfg.get("backup_max_age_hours", 36))
+    if not entry.get("last_ok"):
+        err = entry.get("last_error") or "unknown error"
+        return [f"ASUS router backup failed: {err}"]
+    last_ok_ts = float(entry.get("last_success_ts") or 0)
+    if last_ok_ts > 0:
+        age_hrs = (time.time() - last_ok_ts) / 3600.0
+        if age_hrs > max_age_hrs:
+            return [f"ASUS router backup stale ({age_hrs:.1f}h old, threshold {max_age_hrs}h)"]
+    return []
+
+
+def check_hubitat_export(cfg):
+    if not cfg.get("hubitat_export_enabled"):
+        return []
+    status_path = pathlib.Path(
+        cfg.get("hubitat_export_status_file", "/var/lib/homelab-hubitat-export/status.json")
+    )
+    if not status_path.exists():
+        return []
+    try:
+        entry = json.loads(status_path.read_text(encoding="utf-8"))
+    except Exception:
+        return ["Hubitat Git exporter status file is unreadable"]
+    if not isinstance(entry, dict):
+        return []
+    max_age_hrs = int(cfg.get("hubitat_export_max_age_hours", 36))
+    if not entry.get("last_ok"):
+        err = entry.get("last_error") or "unknown error"
+        return [f"Hubitat Git export failed: {err}"]
+    last_ok_ts = float(entry.get("last_success_ts") or 0)
+    if last_ok_ts > 0:
+        age_hrs = (time.time() - last_ok_ts) / 3600.0
+        if age_hrs > max_age_hrs:
+            return [f"Hubitat Git export stale ({age_hrs:.1f}h old, threshold {max_age_hrs}h)"]
+    return []
+
+
+def check_router_audit(cfg):
+    audit_bin = cfg.get("router_audit_bin")
+    if not audit_bin or not pathlib.Path(audit_bin).is_file():
+        return [], None
+    try:
+        proc = subprocess.run(
+            [str(audit_bin), "--audit"],
+            capture_output=True,
+            text=True,
+            timeout=25,
+        )
+        if not proc.stdout.strip():
+            return [], None
+        data = json.loads(proc.stdout)
+        return list(data.get("security_findings") or []), data.get("firmware_update")
+    except Exception as exc:
+        print(f"Warning: router audit failed: {exc}", file=sys.stderr)
+        return [], None
+
+
+def check_apt_upgradable():
+    try:
+        out = subprocess.check_output(
+            ["/usr/bin/apt", "list", "--upgradable"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        return []
+    pkgs = []
+    for line in out.splitlines():
+        if "/" in line and not line.startswith("Listing"):
+            pkgs.append(line.split("/", 1)[0])
+    return sorted(set(pkgs))
+
+
+FIRMWARE_APT_PATTERNS = (
+    "linux-firmware",
+    "intel-microcode",
+    "amd64-microcode",
+    "bluez-firmware",
+)
+
+
+def extract_firmware_apt_packages(apt_pkgs):
+    fw = []
+    for pkg in apt_pkgs or []:
+        if pkg in FIRMWARE_APT_PATTERNS or pkg.startswith("firmware-"):
+            fw.append(pkg)
+    return sorted(set(fw))
+
+
+def parse_kernel_firmware_and_bt_logs(boot_log, recent_log, check_bt=True):
+    """Parse current-boot and recent kernel logs for missing firmware & BT transport errors."""
+    findings = []
+    missing_patch_by_hci = {}
+    unpatched_rom_by_hci = {}
+    direct_fw_failed = []
+    loaded_fw_files = set()
+
+    for line in (boot_log or "").splitlines():
+        m_hci = re.search(r"Bluetooth:\s+(hci\d+):", line)
+        hci = m_hci.group(1) if m_hci else "hci0"
+
+        m_loaded = re.search(r"Bluetooth:\s+(hci\d+):\s+BCM\w*\s+'([^']+)'\s+Patch", line)
+        if m_loaded:
+            hci = m_loaded.group(1)
+            loaded_fw_files.add(m_loaded.group(2))
+            missing_patch_by_hci[hci] = False
+            unpatched_rom_by_hci[hci] = False
+            continue
+
+        m_build = re.search(r"Bluetooth:\s+(hci\d+):\s+BCM\w+\s+\([^)]+\)\s+build\s+(\d+)", line)
+        if m_build:
+            hci = m_build.group(1)
+            build_num = int(m_build.group(2))
+            if build_num == 0:
+                unpatched_rom_by_hci[hci] = True
+            else:
+                unpatched_rom_by_hci[hci] = False
+                missing_patch_by_hci[hci] = False
+            continue
+
+        if "firmware Patch file not found" in line and "Bluetooth:" in line:
+            missing_patch_by_hci[hci] = True
+            continue
+
+        m_direct = re.search(r"Direct firmware load for (\S+) failed with error (-\d+)", line)
+        if m_direct:
+            fw_name = m_direct.group(1)
+            err_code = m_direct.group(2)
+            # Ignore benign regulatory.db/optional fallback noise if not a BT/NIC/storage blob
+            if fw_name != "regulatory.db" and (fw_name, err_code) not in direct_fw_failed:
+                direct_fw_failed.append((fw_name, err_code))
+
+    if check_bt:
+        for hci, is_missing in sorted(missing_patch_by_hci.items()):
+            if is_missing:
+                findings.append(f"Bluetooth {hci}: kernel reported missing firmware patch file")
+        for hci, is_unpatched in sorted(unpatched_rom_by_hci.items()):
+            if is_unpatched and not missing_patch_by_hci.get(hci):
+                findings.append(f"Bluetooth {hci}: Broadcom controller running unpatched ROM (build 0000)")
+
+    for fw_name, err_code in direct_fw_failed:
+        if fw_name in loaded_fw_files:
+            continue
+        if fw_name.startswith("brcm/") and all(not v for v in missing_patch_by_hci.values()) and loaded_fw_files:
+            continue
+        findings.append(f"Kernel failed to load firmware '{fw_name}' (error {err_code})")
+
+    if check_bt and recent_log:
+        unexpected_frames = len(re.findall(r"Bluetooth:\s+Unexpected (?:start|continuation) frame", recent_log))
+        tx_timeouts = len(re.findall(r"Bluetooth:\s+hci\d+:\s+command 0x[0-9a-fA-F]+ tx timeout", recent_log))
+        urb_errors = len(re.findall(r"Bluetooth:\s+hci\d+:\s+urb [0-9a-fA-F]+ failed to resubmit", recent_log))
+        if tx_timeouts > 0 or urb_errors > 0 or unexpected_frames >= 3:
+            parts = []
+            if unexpected_frames:
+                parts.append(f"{unexpected_frames} unexpected L2CAP frame(s)")
+            if tx_timeouts:
+                parts.append(f"{tx_timeouts} HCI tx timeout(s)")
+            if urb_errors:
+                parts.append(f"{urb_errors} USB URB resubmit error(s)")
+            findings.append("Bluetooth USB transport errors in last 26h: " + ", ".join(parts))
+
+    return findings
+
+
+def check_bluetooth_runtime_power(cfg, sys_root="/sys"):
+    """Verify btusb autosuspend=N, USB power/control=on, and disabled adapters stay deauthorized."""
+    if not cfg.get("bluetooth_enabled"):
+        return []
+    findings = []
+    root = pathlib.Path(sys_root)
+    usb_devices_dir = root / "bus/usb/devices"
+
+    if cfg.get("bluetooth_disable_autosuspend", True):
+        btusb_param = root / "module/btusb/parameters/enable_autosuspend"
+        if btusb_param.is_file():
+            try:
+                val = btusb_param.read_text(encoding="utf-8").strip()
+                if val.upper() != "N":
+                    findings.append(f"Bluetooth btusb enable_autosuspend is '{val}' (expected 'N')")
+            except Exception:
+                pass
+
+        configured = cfg.get("bluetooth_usb_devices") or []
+        if usb_devices_dir.is_dir() and configured:
+            wanted = {
+                (str(d.get("vendor", "")).lower(), str(d.get("product", "")).lower()): d.get("label") or f"{d.get('vendor')}:{d.get('product')}"
+                for d in configured
+                if d.get("vendor") and d.get("product")
+            }
+            for dev_dir in sorted(usb_devices_dir.iterdir()):
+                vid_f = dev_dir / "idVendor"
+                pid_f = dev_dir / "idProduct"
+                pwr_f = dev_dir / "power/control"
+                if not (vid_f.is_file() and pid_f.is_file() and pwr_f.is_file()):
+                    continue
+                try:
+                    vid = vid_f.read_text(encoding="utf-8").strip().lower()
+                    pid = pid_f.read_text(encoding="utf-8").strip().lower()
+                    if (vid, pid) in wanted:
+                        ctrl = pwr_f.read_text(encoding="utf-8").strip()
+                        if ctrl != "on":
+                            findings.append(
+                                f"USB Bluetooth dongle {wanted[(vid, pid)]} ({vid}:{pid}) power/control is '{ctrl}' (expected 'on')"
+                            )
+                except Exception:
+                    continue
+
+    disabled_cfg = cfg.get("bluetooth_disabled_adapters") or []
+    if usb_devices_dir.is_dir() and disabled_cfg:
+        disabled = {
+            (str(d.get("vendor", "")).lower(), str(d.get("product", "")).lower()): d.get("label") or f"{d.get('vendor')}:{d.get('product')}"
+            for d in disabled_cfg
+            if d.get("vendor") and d.get("product")
+        }
+        for dev_dir in sorted(usb_devices_dir.iterdir()):
+            vid_f = dev_dir / "idVendor"
+            pid_f = dev_dir / "idProduct"
+            auth_f = dev_dir / "authorized"
+            if not (vid_f.is_file() and pid_f.is_file() and auth_f.is_file()):
+                continue
+            try:
+                vid = vid_f.read_text(encoding="utf-8").strip().lower()
+                pid = pid_f.read_text(encoding="utf-8").strip().lower()
+                if (vid, pid) in disabled:
+                    auth = auth_f.read_text(encoding="utf-8").strip()
+                    if auth != "0":
+                        findings.append(
+                            f"Disabled Bluetooth adapter {disabled[(vid, pid)]} ({vid}:{pid}) authorized is '{auth}' (expected '0')"
+                        )
+            except Exception:
+                continue
+    return findings
+
+
+def check_kernel_firmware_and_bluetooth(cfg):
+    journalctl = shutil.which("journalctl") or "/usr/bin/journalctl"
+    boot_log = ""
+    recent_log = ""
+    if pathlib.Path(journalctl).exists():
+        try:
+            proc = subprocess.run(
+                [journalctl, "-k", "-b", "--no-pager", "-o", "short-iso"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if proc.returncode == 0:
+                boot_log = proc.stdout
+        except Exception:
+            pass
+        try:
+            proc = subprocess.run(
+                [journalctl, "-k", "--since", "26 hours ago", "--no-pager", "-o", "short-iso"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if proc.returncode == 0:
+                recent_log = proc.stdout
+        except Exception:
+            pass
+
+    check_bt = bool(cfg.get("bluetooth_enabled", False))
+    findings = parse_kernel_firmware_and_bt_logs(boot_log, recent_log, check_bt=check_bt)
+    findings.extend(check_bluetooth_runtime_power(cfg))
+    return findings
+
+
+def parse_fwupdmgr_updates(raw_json):
+    if not raw_json or not raw_json.strip():
+        return []
+    try:
+        data = json.loads(raw_json)
+    except Exception:
+        return []
+    updates = []
+    for dev in data.get("Devices") or []:
+        if not isinstance(dev, dict):
+            continue
+        releases = dev.get("Releases") or []
+        if not releases:
+            continue
+        name = dev.get("Name") or dev.get("DeviceId") or "Unknown device"
+        cur_ver = dev.get("Version") or "unknown"
+        newest = releases[0] if isinstance(releases[0], dict) else {}
+        avail_ver = newest.get("Version") or "unknown"
+        urgency = newest.get("Urgency")
+        urg_note = f" [{urgency}]" if urgency and str(urgency).lower() not in ("unknown", "none") else ""
+        updates.append(f"LVFS firmware: {name} (installed {cur_ver} -> available {avail_ver}){urg_note}")
+    return updates
+
+
+def check_fwupd_updates(cfg):
+    if not cfg.get("check_fwupd", True):
+        return []
+    fwupdmgr = shutil.which("fwupdmgr") or "/usr/bin/fwupdmgr"
+    if not pathlib.Path(fwupdmgr).exists():
+        return []
+    try:
+        subprocess.run(
+            [fwupdmgr, "refresh"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except Exception:
+        pass
+    try:
+        proc = subprocess.run(
+            [fwupdmgr, "get-updates", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        # fwupdmgr returns 0 when updates are available, 2 when already up to date.
+        if proc.returncode == 0 and proc.stdout.strip():
+            return parse_fwupdmgr_updates(proc.stdout)
+    except Exception as exc:
+        print(f"Warning: fwupdmgr check failed: {exc}", file=sys.stderr)
+    return []
+
+
+def check_bluetooth_firmware_updates(firmware_files):
+    updates = []
+    for rel_path, spec in sorted((firmware_files or {}).items()):
+        if not isinstance(spec, dict):
+            continue
+        repo = spec.get("github_repo")
+        pinned = spec.get("commit")
+        if not repo or not pinned:
+            continue
+        gh_path = spec.get("github_path") or rel_path
+        branch = spec.get("github_branch") or "master"
+        try:
+            latest = fetch_github_latest_path_commit(repo, gh_path, branch)
+            if latest and latest.lower() != str(pinned).lower():
+                updates.append(
+                    f"Bluetooth firmware patch {rel_path}: pinned {str(pinned)[:12]} -> upstream {latest[:12]} ({repo})"
+                )
+        except Exception as exc:
+            print(f"Warning: Bluetooth firmware upstream check failed for {rel_path}: {exc}", file=sys.stderr)
+    return updates
+
+
+def send_email(cfg, subject, body):
+    host = cfg.get("smtp_host")
+    port = int(cfg.get("smtp_port", 587))
+    use_ssl = bool(cfg.get("smtp_use_ssl", False))
+    user = cfg.get("smtp_user")
+    password = cfg.get("smtp_password")
+    mail_from = cfg.get("mail_from") or user
+    mail_to = cfg.get("mail_to")
+
+    if not all([host, mail_from, mail_to]):
+        print("SMTP mail_to / mail_from not configured; logging alert only:", file=sys.stderr)
+        print(body)
+        return False
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = mail_from
+    msg["To"] = mail_to
+    msg.set_content(body)
+
+    context = ssl.create_default_context()
+    if use_ssl:
+        with smtplib.SMTP_SSL(host, port, timeout=20, context=context) as smtp:
+            if user and password:
+                smtp.login(user, password)
+            smtp.send_message(msg)
+    else:
+        with smtplib.SMTP(host, port, timeout=20) as smtp:
+            smtp.ehlo()
+            smtp.starttls(context=context)
+            smtp.ehlo()
+            if user and password:
+                smtp.login(user, password)
+            smtp.send_message(msg)
+    return True
+
+
+def push_alertmanager(am_url, alerts):
+    if not am_url or not alerts:
+        return False
+    url = am_url.rstrip("/") + "/api/v2/alerts"
+    data = json.dumps(alerts).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return 200 <= resp.status < 300
+
+
+def build_am_alert(hostname, alertname, severity, category, summary, description, ends_at_iso):
+    return {
+        "labels": {
+            "alertname": alertname,
+            "severity": severity,
+            "category": category,
+            "host": hostname,
+            "source": "homelab-update-check",
+        },
+        "annotations": {
+            "summary": summary,
+            "description": description,
+        },
+        "endsAt": ends_at_iso,
+    }
+
+
+def main():
+    dry_run = "--dry-run" in sys.argv[1:]
+    test_mode = "--test" in sys.argv[1:]
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    hostname = socket.gethostname()
+    am_url = cfg.get("alertmanager_url")
+
+    if test_mode:
+        if am_url:
+            now_dt = datetime.now(timezone.utc)
+            test_alert = build_am_alert(
+                hostname,
+                "HomelabAlertTest",
+                "info",
+                "test",
+                f"Test alert from homelab-update-check on {hostname}",
+                "This test alert verifies Alertmanager routing and SMTP delivery. It expires automatically in 5 minutes.",
+                (now_dt + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            )
+            try:
+                push_alertmanager(am_url, [test_alert])
+                print(f"Pushed test alert to Alertmanager ({am_url})")
+                return 0
+            except Exception as exc:
+                print(f"WARN: Alertmanager unreachable ({exc}); falling back to direct SMTP", file=sys.stderr)
+        sent = send_email(
+            cfg,
+            f"[{hostname}] Homelab update alert test",
+            f"This is a test notification from homelab-update-check on {hostname}.\n",
+        )
+        return 0 if sent else 1
+
+    sections = []
+    am_items = []
+
+    health_msgs = []
+    failed_units = check_failed_units()
+    if failed_units:
+        msg = "Failed systemd units: " + ", ".join(failed_units)
+        health_msgs.append(msg)
+        am_items.append((
+            "HomelabFailedSystemdUnit",
+            "critical",
+            "health",
+            f"{len(failed_units)} failed systemd unit(s) on {hostname}",
+            msg + "\nInspect: systemctl --failed && journalctl -u <unit> -n 50",
+        ))
+
+    disk_msgs = check_disk_usage(
+        cfg.get("disk_paths") or ["/"],
+        int(cfg.get("disk_warn_percent", 85)),
+    )
+    if disk_msgs:
+        health_msgs.extend(disk_msgs)
+        am_items.append((
+            "HomelabDiskSpaceHigh",
+            "critical",
+            "health",
+            f"High disk usage on {hostname}",
+            "\n".join(disk_msgs),
+        ))
+
+    smart_msgs = check_smart_health() if cfg.get("check_smart", True) else []
+    if smart_msgs:
+        health_msgs.extend(smart_msgs)
+        am_items.append((
+            "HomelabSmartDriveError",
+            "critical",
+            "health",
+            f"SMART / NVMe drive warning on {hostname}",
+            "\n".join(smart_msgs),
+        ))
+
+    disk_io_msgs = check_readonly_mounts(cfg.get("disk_paths") or ["/"]) + check_kernel_storage_errors()
+    if disk_io_msgs:
+        health_msgs.extend(disk_io_msgs)
+        am_items.append((
+            "HomelabDiskIoError",
+            "critical",
+            "health",
+            f"Disk / filesystem I/O error detected on {hostname}",
+            "\n".join(disk_io_msgs) + "\nInspect: journalctl -k -n 100 && sudo smartctl -a /dev/<disk>",
+        ))
+
+    zfs_msgs = check_zfs_pools()
+    if zfs_msgs:
+        health_msgs.extend(zfs_msgs)
+        am_items.append((
+            "HomelabZfsPoolDegraded",
+            "critical",
+            "health",
+            f"ZFS pool degraded/unhealthy on {hostname}",
+            "\n".join(zfs_msgs),
+        ))
+
+    domain_msg, domain_sev = check_domain_expiry(
+        cfg.get("domain"),
+        cfg.get("domain_expiry_warn_days", 30),
+    )
+    if domain_msg:
+        health_msgs.append(domain_msg)
+        am_items.append((
+            "HomelabDomainExpiring",
+            domain_sev or "warning",
+            "security",
+            f"Domain expiry warning on {hostname}: {cfg.get('domain')}",
+            domain_msg + "\nRenew domain registration before expiry.",
+        ))
+
+    key_warn_days = int(cfg.get("key_expiry_warn_days", 30))
+    gpg_msgs, gpg_sev = check_gpg_key_expiry(cfg.get("gpg_allowed_signers_file"), key_warn_days)
+    cert_msg, cert_sev = check_eyaml_cert_expiry(cfg.get("eyaml_public_key_file"), key_warn_days)
+    key_msgs = list(gpg_msgs) + ([cert_msg] if cert_msg else [])
+    if key_msgs:
+        key_sev = "critical" if "critical" in (gpg_sev, cert_sev) else "warning"
+        health_msgs.extend(key_msgs)
+        am_items.append((
+            "HomelabKeyExpiring",
+            key_sev,
+            "security",
+            f"GPG / hiera-eyaml key expiry warning on {hostname}",
+            "\n".join(key_msgs) + "\nExtend/rotate keys in keys/ before expiry to keep auto-deploy and eyaml working.",
+        ))
+
+    ra_msg = check_remote_access_duration(
+        bool(cfg.get("remote_access", False)),
+        cfg.get("remote_access_remind_days", 7),
+        dry_run=dry_run,
+    )
+    if ra_msg:
+        health_msgs.append(ra_msg)
+        am_items.append((
+            "HomelabRemoteAccessEnabled",
+            "warning",
+            "security",
+            f"Remote access has been left enabled on {hostname}",
+            ra_msg,
+        ))
+
+    backup_msgs = check_backups(cfg)
+    if backup_msgs:
+        health_msgs.extend(backup_msgs)
+        am_items.append((
+            "HomelabBackupIssue",
+            "critical",
+            "backup",
+            f"Backup issue detected on {hostname}",
+            "\n".join(backup_msgs),
+        ))
+
+    hubitat_bkp_msgs = check_hubitat_backups(cfg)
+    if hubitat_bkp_msgs:
+        health_msgs.extend(hubitat_bkp_msgs)
+        am_items.append((
+            "HomelabHubitatBackupIssue",
+            "warning",
+            "backup",
+            f"Hubitat hub backup issue on {hostname}",
+            "\n".join(hubitat_bkp_msgs),
+        ))
+
+    router_bkp_msgs = check_router_backup(cfg)
+    if router_bkp_msgs:
+        health_msgs.extend(router_bkp_msgs)
+        am_items.append((
+            "HomelabRouterBackupIssue",
+            "warning",
+            "backup",
+            f"ASUS router backup issue on {hostname}",
+            "\n".join(router_bkp_msgs),
+        ))
+
+    hubitat_exp_msgs = check_hubitat_export(cfg)
+    if hubitat_exp_msgs:
+        health_msgs.extend(hubitat_exp_msgs)
+        am_items.append((
+            "HomelabHubitatExportIssue",
+            "warning",
+            "backup",
+            f"Hubitat Git export issue on {hostname}",
+            "\n".join(hubitat_exp_msgs) + "\nInspect: homelab logs hubitat-export 80 && homelab hubitat-export --probe",
+        ))
+
+    router_sec_msgs, router_fw_msg = check_router_audit(cfg)
+    if router_sec_msgs:
+        health_msgs.extend(router_sec_msgs)
+        am_items.append((
+            "HomelabRouterSecurityIssue",
+            "warning",
+            "security",
+            f"ASUS router security / port-forward warning on {hostname}",
+            "\n".join(router_sec_msgs) + "\nInspect router WAN/Virtual Server/UPnP settings.",
+        ))
+
+    bt_fw_health_msgs = check_kernel_firmware_and_bluetooth(cfg)
+    if bt_fw_health_msgs:
+        health_msgs.extend(bt_fw_health_msgs)
+        am_items.append((
+            "HomelabBluetoothHealthIssue",
+            "warning",
+            "health",
+            f"Kernel firmware / Bluetooth dongle issue on {hostname}",
+            "\n".join(bt_fw_health_msgs) + "\nInspect: dmesg | grep -iE 'firmware|bluetooth|bcm|hci' && cat /sys/module/btusb/parameters/enable_autosuspend",
+        ))
+
+    if health_msgs:
+        sections.append("HEALTH ALERTS\n" + "\n".join(f"  - {m}" for m in health_msgs))
+
+    reboot_msg = check_reboot_required()
+    if reboot_msg:
+        sections.append(f"REBOOT REQUIRED\n  - {reboot_msg}")
+        am_items.append((
+            "HomelabRebootRequired",
+            "warning",
+            "updates",
+            f"Reboot required on {hostname}",
+            reboot_msg + "\nRun: sudo reboot",
+        ))
+
+    ha_msgs = check_homeassistant(cfg.get("ha_containers") or [])
+    opt_docker_msgs = check_optional_docker_containers(cfg.get("optional_docker_containers") or [])
+    vm_msg = check_victoriametrics(cfg.get("vm_binary", "/usr/local/bin/victoria-metrics-prod"))
+    vl_msg = (
+        check_victorialogs(cfg.get("vl_binary", "/usr/local/bin/victoria-logs-prod"))
+        if cfg.get("vl_enabled")
+        else None
+    )
+    ag_msg = (
+        check_adguardhome(cfg.get("adguard_binary", "/usr/local/bin/AdGuardHome"))
+        if cfg.get("adguard_enabled")
+        else None
+    )
+    app_msgs = (
+        ha_msgs
+        + opt_docker_msgs
+        + ([vm_msg] if vm_msg else [])
+        + ([vl_msg] if vl_msg else [])
+        + ([ag_msg] if ag_msg else [])
+        + ([router_fw_msg] if router_fw_msg else [])
+    )
+    if app_msgs:
+        sections.append("APPLICATION UPDATES AVAILABLE\n" + "\n".join(f"  - {m}" for m in app_msgs))
+        am_items.append((
+            "HomelabAppUpdatesAvailable",
+            "warning",
+            "updates",
+            f"{len(app_msgs)} application update(s) available on {hostname}",
+            "\n".join(app_msgs),
+        ))
+
+    apt_pkgs = check_apt_upgradable()
+    fw_apt_pkgs = extract_firmware_apt_packages(apt_pkgs)
+    fwupd_msgs = check_fwupd_updates(cfg)
+    bt_patch_msgs = (
+        check_bluetooth_firmware_updates(cfg.get("bluetooth_firmware_files"))
+        if cfg.get("bluetooth_enabled")
+        else []
+    )
+    fw_update_msgs = (
+        fwupd_msgs
+        + bt_patch_msgs
+        + ([f"APT firmware/microcode package(s): {', '.join(fw_apt_pkgs)}"] if fw_apt_pkgs else [])
+    )
+    if fw_update_msgs:
+        sections.append("FIRMWARE UPDATES AVAILABLE\n" + "\n".join(f"  - {m}" for m in fw_update_msgs))
+        am_items.append((
+            "HomelabFirmwareUpdatesAvailable",
+            "warning",
+            "updates",
+            f"{len(fw_update_msgs)} firmware update(s) available on {hostname}",
+            "\n".join(fw_update_msgs) + "\nApply LVFS updates: sudo fwupdmgr get-updates && sudo fwupdmgr update",
+        ))
+
+    if apt_pkgs:
+        apt_line = ", ".join(apt_pkgs)
+        sections.append(f"PENDING APT PACKAGES ({len(apt_pkgs)})\n  - {apt_line}")
+        am_items.append((
+            "HomelabAptPackagesPending",
+            "warning",
+            "updates",
+            f"{len(apt_pkgs)} pending APT package upgrade(s) on {hostname}",
+            f"Packages: {apt_line}\nRun: sudo apt-get update && sudo apt-get upgrade",
+        ))
+
+    prev_state = {}
+    if STATE_PATH.exists():
+        try:
+            prev_state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            prev_state = {}
+
+    if not sections:
+        resolve_ok = True
+        if am_url and not dry_run:
+            prev_active = prev_state.get("active_alerts") or {}
+            if prev_active:
+                now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                resolved_payload = [
+                    build_am_alert(
+                        hostname,
+                        name,
+                        meta.get("severity", "warning"),
+                        meta.get("category", "health"),
+                        f"Resolved: {name}",
+                        "Condition cleared on latest homelab-update-check run.",
+                        now_iso,
+                    )
+                    for name, meta in prev_active.items()
+                ]
+                try:
+                    push_alertmanager(am_url, resolved_payload)
+                except Exception as exc:
+                    resolve_ok = False
+                    print(f"WARN: failed to send resolve to Alertmanager: {exc}", file=sys.stderr)
+        if resolve_ok and STATE_PATH.exists() and not dry_run:
+            STATE_PATH.unlink()
+        if dry_run:
+            print("All checks healthy; no updates or reboots pending.")
+        return 0
+
+    body = (
+        f"Homelab status report for {hostname}:\n\n"
+        + "\n\n".join(sections)
+        + "\n\nUseful commands:\n"
+        + "  - Failed units:    systemctl --failed && journalctl -u <unit> -n 50\n"
+        + "  - Reboot:          sudo reboot\n"
+        + "  - APT packages:    sudo apt-get update && sudo apt-get upgrade\n"
+        + "  - Host firmware:   sudo fwupdmgr get-updates && sudo fwupdmgr update\n"
+        + "  - Home Assistant:  sudo docker compose -f <base_dir>/homeassistant/compose.yml pull && up -d\n"
+        + "  - VictoriaMetrics: bump homelab::victoriametrics::version in data/services/victoriametrics.yaml\n"
+        + "  - AdGuard Home:    bump homelab::dns::version in data/services/dns.yaml\n"
+    )
+
+    if dry_run:
+        print(body)
+        if am_url:
+            print(f"Alertmanager alerts ({len(am_items)}): " + ", ".join(x[0] for x in am_items))
+        return 0
+
+    if am_url:
+        now_dt = datetime.now(timezone.utc)
+        now_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        ends_iso = (now_dt + timedelta(hours=36)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        current_active = {}
+        payload = []
+        for alertname, severity, category, summary, description in am_items:
+            current_active[alertname] = {"severity": severity, "category": category}
+            payload.append(
+                build_am_alert(hostname, alertname, severity, category, summary, description, ends_iso)
+            )
+        prev_active = prev_state.get("active_alerts") or {}
+        for old_name, meta in prev_active.items():
+            if old_name not in current_active:
+                payload.append(
+                    build_am_alert(
+                        hostname,
+                        old_name,
+                        meta.get("severity", "warning"),
+                        meta.get("category", "health"),
+                        f"Resolved: {old_name}",
+                        "Condition cleared on latest homelab-update-check run.",
+                        now_iso,
+                    )
+                )
+        try:
+            push_alertmanager(am_url, payload)
+            STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            STATE_PATH.write_text(
+                json.dumps({"active_alerts": current_active, "pushed_at": time.time()}),
+                encoding="utf-8",
+            )
+            print(f"Pushed {len(am_items)} active alert(s) to Alertmanager ({am_url})")
+            return 0
+        except Exception as exc:
+            print(f"WARN: Alertmanager push failed ({exc}); falling back to direct SMTP", file=sys.stderr)
+
+    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    interval_days = (
+        int(cfg.get("health_remind_interval_days", 1))
+        if health_msgs
+        else int(cfg.get("remind_interval_days", 7))
+    )
+    remind_seconds = interval_days * 86400
+    now = time.time()
+
+    if prev_state.get("hash") == digest and (now - float(prev_state.get("sent_at", 0))) < remind_seconds:
+        return 0
+
+    tags = []
+    if health_msgs:
+        tags.append("Health Alert")
+    if reboot_msg:
+        tags.append("Reboot Required")
+    if app_msgs or apt_pkgs or fw_update_msgs:
+        tags.append("Updates Available")
+    subject = f"[{hostname}] " + " & ".join(tags)
+
+    if send_email(cfg, subject, body):
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        new_state = {"hash": digest, "sent_at": now}
+        if prev_state.get("active_alerts"):
+            new_state["active_alerts"] = prev_state["active_alerts"]
+        STATE_PATH.write_text(json.dumps(new_state), encoding="utf-8")
+        print(f"Sent alert email: {subject}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

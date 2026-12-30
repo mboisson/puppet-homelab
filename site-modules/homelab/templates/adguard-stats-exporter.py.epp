@@ -1,0 +1,450 @@
+<%- |
+  String[1]      $data_dir,
+  String[1]      $desired_file,
+  String[1]      $textfile_path,
+  String[1]      $state_file,
+  String[1]      $dhcp_leases_file,
+  Integer[5, 50] $top_n,
+| -%>
+#!/usr/bin/env python3
+"""Export AdGuard Home DNS statistics to node_exporter textfile collector.
+
+Managed by Puppet (homelab::dns).
+
+Runs periodically via homelab-adguard-stats.timer (0 MB idle RAM between runs),
+incrementally tails AdGuard Home's local JSONL query logs (querylog.json +
+querylog.json.1 on rotation) with zero API credentials required, enriches
+client IPs with hostnames from AdGuard bypass_clients and the router DHCP
+leases cache, and writes atomic Prometheus metrics for VictoriaMetrics & Grafana.
+
+Usage:
+  homelab-adguard-stats            # update state & write Prometheus textfile
+  homelab-adguard-stats --dry-run  # print Prometheus metrics without writing
+"""
+
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import time
+
+DATA_DIR = pathlib.Path("<%= $data_dir %>/data")
+DESIRED_PATH = pathlib.Path("<%= $desired_file %>")
+TEXTFILE_PATH = pathlib.Path("<%= $textfile_path %>")
+STATE_PATH = pathlib.Path("<%= $state_file %>")
+DHCP_LEASES_PATH = pathlib.Path("<%= $dhcp_leases_file %>")
+TOP_N = <%= $top_n %>
+
+KNOWN_QTYPES = frozenset({"A", "AAAA", "HTTPS", "PTR", "SRV", "TXT", "CNAME", "MX", "SOA"})
+
+# AdGuard Home querylog numeric Reason codes (and string equivalents).
+REASON_CODE_MAP = {
+    0: "allowed",
+    1: "allowed",
+    2: "allowed",
+    3: "blocklist",
+    4: "safebrowsing",
+    5: "parental",
+    6: "other_blocked",
+    7: "safesearch",
+    8: "blocked_service",
+    9: "rewrite",
+    10: "rewrite",
+    11: "rewrite",
+    12: "blocked_service",
+}
+
+
+def _escape_label(val: str) -> str:
+    return str(val).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "")
+
+
+def parse_timestamp(ts_str):
+    """Parse RFC3339 timestamp with optional nanosecond precision into UTC datetime."""
+    if not ts_str or not isinstance(ts_str, str):
+        return None
+    s = ts_str.rstrip("Z")
+    if "." in s:
+        head, frac = s.split(".", 1)
+        tz_part = ""
+        for sep in ("+", "-"):
+            if sep in frac:
+                frac, rest = frac.split(sep, 1)
+                tz_part = sep + rest
+                break
+        s = f"{head}.{frac[:6]}{tz_part}"
+    if ts_str.endswith("Z"):
+        s += "+00:00"
+    try:
+        return datetime.fromisoformat(s).astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def classify_reason(result: dict) -> str:
+    """Map AdGuard Home Result dict into a bounded low-cardinality reason label."""
+    if not isinstance(result, dict):
+        return "allowed"
+    is_filtered = bool(result.get("IsFiltered"))
+    raw = result.get("Reason")
+    if isinstance(raw, int):
+        mapped = REASON_CODE_MAP.get(raw)
+        if mapped:
+            return mapped
+        return "other_blocked" if is_filtered else "allowed"
+    if isinstance(raw, str):
+        low = raw.lower()
+        if "safebrowsing" in low:
+            return "safebrowsing"
+        if "parental" in low:
+            return "parental"
+        if "safesearch" in low:
+            return "safesearch"
+        if "blockedservice" in low or "service" in low:
+            return "blocked_service"
+        if "rewrite" in low:
+            return "rewrite"
+        if "blacklist" in low or "blocklist" in low or "filtered" in low:
+            return "blocklist"
+        if "notfiltered" in low:
+            return "allowed"
+    return "blocklist" if is_filtered else "allowed"
+
+
+def classify_qtype(qt) -> str:
+    if isinstance(qt, str):
+        up = qt.strip().upper()
+        if up in KNOWN_QTYPES:
+            return up
+    return "OTHER"
+
+
+def load_client_names(desired_path: pathlib.Path, leases_path: pathlib.Path) -> dict:
+    """Build IP -> friendly hostname mapping from router DHCP leases and AdGuard bypass_clients."""
+    names = {}
+    if leases_path and leases_path.exists():
+        try:
+            doc = json.loads(leases_path.read_text(encoding="utf-8"))
+            for info in (doc.get("leases") or {}).values():
+                ip = (info or {}).get("ip")
+                host = ((info or {}).get("hostname") or "").strip()
+                if ip and host and host != "*":
+                    names[ip] = host
+        except Exception:
+            pass
+    if desired_path and desired_path.exists():
+        try:
+            dcfg = json.loads(desired_path.read_text(encoding="utf-8"))
+            for c in dcfg.get("bypass_clients") or []:
+                cname = (c.get("name") or "").strip()
+                if not cname:
+                    continue
+                for cid in c.get("ids") or []:
+                    if cid:
+                        names[cid] = cname
+        except Exception:
+            pass
+    return names
+
+
+def default_state() -> dict:
+    return {
+        "inode": None,
+        "offset": 0,
+        "queries_total": 0,
+        "blocked_total": 0,
+        "cached_total": 0,
+        "processing_seconds_sum": 0.0,
+        "processing_seconds_count": 0,
+        "last_query_ts": 0.0,
+        "qtypes": {},
+        "reasons": {},
+        "buckets": {},
+    }
+
+
+def load_state(path: pathlib.Path) -> dict:
+    if not path.exists():
+        return default_state()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            st = default_state()
+            st.update(data)
+            return st
+    except Exception:
+        pass
+    return default_state()
+
+
+def prune_buckets(state: dict, now_dt: datetime) -> None:
+    """Keep only rolling 24h hourly buckets (plus 1h grace) to bound state size."""
+    cutoff = (now_dt - timedelta(hours=24)).strftime("%Y-%m-%dT%H")
+    buckets = state.get("buckets") or {}
+    state["buckets"] = {k: v for k, v in buckets.items() if k >= cutoff}
+
+
+def _ingest_entry(state: dict, entry: dict, cutoff_24h: datetime) -> None:
+    ts = parse_timestamp(entry.get("T"))
+    ts_epoch = ts.timestamp() if ts is not None else 0.0
+    if ts_epoch > state["last_query_ts"]:
+        state["last_query_ts"] = ts_epoch
+
+    state["queries_total"] += 1
+
+    elapsed = entry.get("Elapsed")
+    if isinstance(elapsed, (int, float)) and elapsed >= 0:
+        state["processing_seconds_sum"] += float(elapsed) / 1_000_000_000.0
+        state["processing_seconds_count"] += 1
+
+    if entry.get("Cached") is True:
+        state["cached_total"] += 1
+
+    qtype = classify_qtype(entry.get("QT"))
+    state["qtypes"][qtype] = state["qtypes"].get(qtype, 0) + 1
+
+    result = entry.get("Result") or {}
+    is_filtered = bool(result.get("IsFiltered"))
+    if is_filtered:
+        state["blocked_total"] += 1
+
+    reason = classify_reason(result)
+    state["reasons"][reason] = state["reasons"].get(reason, 0) + 1
+
+    # Record into hourly 24h rolling bucket for top-N blocked domains & clients
+    if ts is not None and ts >= cutoff_24h:
+        bkey = ts.strftime("%Y-%m-%dT%H")
+        bucket = state["buckets"].setdefault(
+            bkey, {"blocked_domains": {}, "clients": {}, "blocked_clients": {}}
+        )
+        client_ip = (entry.get("IP") or "unknown").strip() or "unknown"
+        bucket["clients"][client_ip] = bucket["clients"].get(client_ip, 0) + 1
+        if is_filtered:
+            domain = (entry.get("QH") or "").rstrip(".").lower()
+            if domain:
+                bucket["blocked_domains"][domain] = (
+                    bucket["blocked_domains"].get(domain, 0) + 1
+                )
+            bucket["blocked_clients"][client_ip] = (
+                bucket["blocked_clients"].get(client_ip, 0) + 1
+            )
+
+
+def _read_jsonl_from_offset(
+    path: pathlib.Path,
+    start_offset: int,
+    state: dict,
+    cutoff_24h: datetime,
+    min_ts: datetime = None,
+) -> int:
+    """Read complete JSONL lines from start_offset and return new byte offset."""
+    if not path.exists():
+        return start_offset
+    with path.open("rb") as fh:
+        fh.seek(start_offset)
+        pos = start_offset
+        while True:
+            raw = fh.readline()
+            if not raw:
+                break
+            # Stop before a partial line still being flushed by AdGuard Home
+            if not raw.endswith(b"\n"):
+                break
+            pos += len(raw)
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            if min_ts is not None:
+                ts = parse_timestamp(entry.get("T"))
+                if ts is not None and ts < min_ts:
+                    continue
+            _ingest_entry(state, entry, cutoff_24h)
+        return pos
+
+
+def update_state_from_logs(state: dict, data_dir: pathlib.Path, now_dt: datetime = None) -> bool:
+    """Incrementally ingest new querylog entries, handling AdGuard log rotation."""
+    if now_dt is None:
+        now_dt = datetime.now(timezone.utc)
+    cutoff_24h = now_dt - timedelta(hours=24)
+
+    current_log = data_dir / "querylog.json"
+    rotated_log = data_dir / "querylog.json.1"
+
+    if not current_log.exists():
+        prune_buckets(state, now_dt)
+        return False
+
+    cur_stat = current_log.stat()
+    cur_inode = cur_stat.st_ino
+    cur_size = cur_stat.st_size
+
+    prev_inode = state.get("inode")
+    prev_offset = int(state.get("offset") or 0)
+
+    if prev_inode is None:
+        # First run: backfill rolling 24h window from rotated + current logs
+        if rotated_log.exists():
+            _read_jsonl_from_offset(rotated_log, 0, state, cutoff_24h, min_ts=cutoff_24h)
+        new_offset = _read_jsonl_from_offset(
+            current_log, 0, state, cutoff_24h, min_ts=cutoff_24h
+        )
+        state["inode"] = cur_inode
+        state["offset"] = new_offset
+    elif prev_inode == cur_inode and cur_size >= prev_offset:
+        # Normal incremental tail: seek straight to last byte offset
+        new_offset = _read_jsonl_from_offset(current_log, prev_offset, state, cutoff_24h)
+        state["offset"] = new_offset
+    else:
+        # Rotated or truncated: finish tailing querylog.json.1 if its inode matches prev_inode
+        if rotated_log.exists():
+            try:
+                rot_stat = rotated_log.stat()
+                if rot_stat.st_ino == prev_inode and rot_stat.st_size >= prev_offset:
+                    _read_jsonl_from_offset(rotated_log, prev_offset, state, cutoff_24h)
+            except OSError:
+                pass
+        new_offset = _read_jsonl_from_offset(current_log, 0, state, cutoff_24h)
+        state["inode"] = cur_inode
+        state["offset"] = new_offset
+
+    prune_buckets(state, now_dt)
+    return True
+
+
+def render_prometheus(state: dict, ok: bool, client_names: dict = None, top_n: int = TOP_N) -> str:
+    """Render AdGuard Home counters and 24h top-N gauges in Prometheus textfile format."""
+    client_names = client_names or {}
+    lines = [
+        "# HELP homelab_adguard_scrape_success Whether the AdGuard Home querylog exporter succeeded (1=ok, 0=error).",
+        "# TYPE homelab_adguard_scrape_success gauge",
+        f"homelab_adguard_scrape_success {1 if ok else 0}",
+        "# HELP homelab_adguard_queries_total Cumulative DNS queries observed in AdGuard Home query logs.",
+        "# TYPE homelab_adguard_queries_total counter",
+        f'homelab_adguard_queries_total {int(state.get("queries_total", 0))}',
+        "# HELP homelab_adguard_blocked_total Cumulative DNS queries blocked/filtered by AdGuard Home.",
+        "# TYPE homelab_adguard_blocked_total counter",
+        f'homelab_adguard_blocked_total {int(state.get("blocked_total", 0))}',
+        "# HELP homelab_adguard_cached_total Cumulative DNS queries served from AdGuard Home cache.",
+        "# TYPE homelab_adguard_cached_total counter",
+        f'homelab_adguard_cached_total {int(state.get("cached_total", 0))}',
+        "# HELP homelab_adguard_processing_seconds_sum Cumulative DNS query processing time in seconds.",
+        "# TYPE homelab_adguard_processing_seconds_sum counter",
+        f'homelab_adguard_processing_seconds_sum {float(state.get("processing_seconds_sum", 0.0)):.6f}',
+        "# HELP homelab_adguard_processing_seconds_count Cumulative DNS queries with measured processing time.",
+        "# TYPE homelab_adguard_processing_seconds_count counter",
+        f'homelab_adguard_processing_seconds_count {int(state.get("processing_seconds_count", 0))}',
+        "# HELP homelab_adguard_last_query_timestamp_seconds Unix epoch timestamp of the most recent DNS query observed.",
+        "# TYPE homelab_adguard_last_query_timestamp_seconds gauge",
+        f'homelab_adguard_last_query_timestamp_seconds {float(state.get("last_query_ts", 0.0)):.0f}',
+    ]
+
+    qtypes = state.get("qtypes") or {}
+    if qtypes:
+        lines.extend([
+            "# HELP homelab_adguard_queries_by_qtype_total Cumulative DNS queries grouped by query type.",
+            "# TYPE homelab_adguard_queries_by_qtype_total counter",
+        ])
+        for qt, cnt in sorted(qtypes.items()):
+            lines.append(
+                f'homelab_adguard_queries_by_qtype_total{{qtype="{_escape_label(qt)}"}} {int(cnt)}'
+            )
+
+    reasons = state.get("reasons") or {}
+    if reasons:
+        lines.extend([
+            "# HELP homelab_adguard_queries_by_reason_total Cumulative DNS queries grouped by filtering outcome.",
+            "# TYPE homelab_adguard_queries_by_reason_total counter",
+        ])
+        for rsn, cnt in sorted(reasons.items()):
+            lines.append(
+                f'homelab_adguard_queries_by_reason_total{{reason="{_escape_label(rsn)}"}} {int(cnt)}'
+            )
+
+    blocked_domains = Counter()
+    clients = Counter()
+    blocked_clients = Counter()
+    for bucket in (state.get("buckets") or {}).values():
+        blocked_domains.update(bucket.get("blocked_domains") or {})
+        clients.update(bucket.get("clients") or {})
+        blocked_clients.update(bucket.get("blocked_clients") or {})
+
+    def _fmt_client(ip: str) -> str:
+        name = client_names.get(ip)
+        return f"{name} ({ip})" if name else ip
+
+    if blocked_domains:
+        lines.extend([
+            "# HELP homelab_adguard_top_blocked_domains_24h Top blocked domains over the rolling 24h window.",
+            "# TYPE homelab_adguard_top_blocked_domains_24h gauge",
+        ])
+        for dom, cnt in blocked_domains.most_common(top_n):
+            lines.append(
+                f'homelab_adguard_top_blocked_domains_24h{{domain="{_escape_label(dom)}"}} {int(cnt)}'
+            )
+
+    if clients:
+        lines.extend([
+            "# HELP homelab_adguard_top_clients_24h Top active DNS clients over the rolling 24h window.",
+            "# TYPE homelab_adguard_top_clients_24h gauge",
+        ])
+        for ip, cnt in clients.most_common(top_n):
+            lines.append(
+                f'homelab_adguard_top_clients_24h{{client="{_escape_label(_fmt_client(ip))}"}} {int(cnt)}'
+            )
+
+    if blocked_clients:
+        lines.extend([
+            "# HELP homelab_adguard_top_blocked_clients_24h Top DNS clients by blocked queries over the rolling 24h window.",
+            "# TYPE homelab_adguard_top_blocked_clients_24h gauge",
+        ])
+        for ip, cnt in blocked_clients.most_common(top_n):
+            lines.append(
+                f'homelab_adguard_top_blocked_clients_24h{{client="{_escape_label(_fmt_client(ip))}"}} {int(cnt)}'
+            )
+
+    return "\n".join(lines) + "\n"
+
+
+def write_atomic(path: pathlib.Path, content: str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".adguard_stats.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def main() -> int:
+    dry_run = "--dry-run" in sys.argv[1:]
+    state = load_state(STATE_PATH)
+    ok = update_state_from_logs(state, DATA_DIR)
+    client_names = load_client_names(DESIRED_PATH, DHCP_LEASES_PATH)
+    prom = render_prometheus(state, ok=ok, client_names=client_names, top_n=TOP_N)
+    if dry_run:
+        sys.stdout.write(prom)
+        return 0
+    write_atomic(STATE_PATH, json.dumps(state), mode=0o600)
+    write_atomic(TEXTFILE_PATH, prom, mode=0o644)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

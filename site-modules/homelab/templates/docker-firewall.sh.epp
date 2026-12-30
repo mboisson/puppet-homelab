@@ -1,0 +1,67 @@
+<%- |
+  String[1]             $lan_cidr,
+  Hash[String[1], Hash] $instances,
+| -%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Managed by Puppet (homelab::homeassistant)
+# Atomically enforces source-CIDR restrictions on Docker bridge-published ports
+# via the DOCKER-USER chain (both IPv4 and IPv6) using iptables-restore
+# --noflush so reloads never open an unfiltered fail-open window and non-Docker
+# forwarded traffic is unaffected.
+
+/usr/sbin/iptables-restore --noflush <<'EOF'
+*filter
+:DOCKER-USER - [0:0]
+-F DOCKER-USER
+-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+-A DOCKER-USER -i docker0 -j RETURN
+-A DOCKER-USER -i br-+ -j RETURN
+-A DOCKER-USER -s 127.0.0.0/8 -j RETURN
+<% if $lan_cidr !~ /:/ { -%>
+-A DOCKER-USER -s <%= $lan_cidr %> -j RETURN
+<% } -%>
+<% $instances.each |$name, $cfg| { -%>
+<%   if $cfg['network_mode'] != 'host' and $cfg['allowed_cidrs'] { -%>
+<%     $cfg['allowed_cidrs'].each |$cidr| { -%>
+<%       if $cidr != $lan_cidr and $cidr !~ /:/ { -%>
+-A DOCKER-USER -s <%= $cidr %> -p tcp -m conntrack --ctdir ORIGINAL --ctorigdstport <%= $cfg['port'] %> -j RETURN
+<%       } -%>
+<%     } -%>
+<%   } -%>
+<% } -%>
+-A DOCKER-USER -o docker0 -j DROP
+-A DOCKER-USER -o br-+ -j DROP
+-A DOCKER-USER -j RETURN
+COMMIT
+EOF
+
+if [[ -x /usr/sbin/ip6tables-restore ]]; then
+  /usr/sbin/ip6tables-restore --noflush <<'EOF'
+*filter
+:DOCKER-USER - [0:0]
+-F DOCKER-USER
+-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+-A DOCKER-USER -i docker0 -j RETURN
+-A DOCKER-USER -i br-+ -j RETURN
+-A DOCKER-USER -s ::1/128 -j RETURN
+-A DOCKER-USER -s fe80::/10 -j RETURN
+<% if $lan_cidr =~ /:/ { -%>
+-A DOCKER-USER -s <%= $lan_cidr %> -j RETURN
+<% } -%>
+<% $instances.each |$name, $cfg| { -%>
+<%   if $cfg['network_mode'] != 'host' and $cfg['allowed_cidrs'] { -%>
+<%     $cfg['allowed_cidrs'].each |$cidr| { -%>
+<%       if $cidr != $lan_cidr and $cidr =~ /:/ { -%>
+-A DOCKER-USER -s <%= $cidr %> -p tcp -m conntrack --ctdir ORIGINAL --ctorigdstport <%= $cfg['port'] %> -j RETURN
+<%       } -%>
+<%     } -%>
+<%   } -%>
+<% } -%>
+-A DOCKER-USER -o docker0 -j DROP
+-A DOCKER-USER -o br-+ -j DROP
+-A DOCKER-USER -j RETURN
+COMMIT
+EOF
+fi

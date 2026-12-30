@@ -1,0 +1,22 @@
+---
+# Host & Network Telemetry (node_exporter + blackbox_exporter, localhost only).
+homelab::monitoring::enable_node_exporter: true
+homelab::monitoring::node_exporter_port: 9100
+homelab::monitoring::enable_blackbox_exporter: true
+homelab::monitoring::blackbox_exporter_port: 9115
+homelab::monitoring::blackbox_exporter_log_level: 'warn'
+homelab::monitoring::icmp_targets:
+  - '1.1.1.1'
+homelab::monitoring::icmp_warning_targets: []
+homelab::monitoring::http_targets: []
+homelab::monitoring::heartbeat_url: ~
+homelab::monitoring::heartbeat_interval: '5min'
+homelab::monitoring::enable_speedtest: false
+homelab::monitoring::speedtest_schedule: '*-*-* 00/6:15:00'
+homelab::monitoring::speedtest_download_mb: 25
+homelab::monitoring::speedtest_upload_mb: 10
+homelab::monitoring::speedtest_latency_probes: 10
+homelab::monitoring::enable_docker_stats: true
+homelab::monitoring::docker_stats_interval: '1min'
+homelab::monitoring::enable_smart_stats: true
+homelab::monitoring::smart_stats_interval: '15min'

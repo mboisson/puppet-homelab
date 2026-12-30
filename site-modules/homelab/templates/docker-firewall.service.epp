@@ -1,0 +1,17 @@
+<%- |
+  String[1] $fw_script,
+| -%>
+# Managed by Puppet (homelab::homeassistant)
+[Unit]
+Description=Enforce DOCKER-USER firewall rules for bridge-mode containers
+After=docker.service ufw.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=<%= $fw_script %>
+
+[Install]
+WantedBy=multi-user.target docker.service

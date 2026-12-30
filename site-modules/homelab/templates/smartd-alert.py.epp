@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Real-time smartd alert hook: pushes SMART drive warnings to Alertmanager
+(with automatic Gmail SMTP fallback).
+
+Managed by Puppet (homelab::update_alerts).
+
+Invoked automatically by smartd (-M exec) with SMARTD_* environment variables,
+or manually via `homelab-smartd-alert --test` to verify end-to-end delivery.
+"""
+
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+import json
+import os
+import pathlib
+import smtplib
+import socket
+import ssl
+import sys
+import urllib.request
+
+CONFIG_PATH = pathlib.Path("/etc/homelab/notifications.json")
+FALLBACK_CONFIG_PATH = pathlib.Path("/etc/homelab/update-alerts.json")
+
+
+def push_alertmanager(am_url, alert):
+    url = am_url.rstrip("/") + "/api/v2/alerts"
+    data = json.dumps([alert]).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return 200 <= resp.status < 300
+
+
+def send_email(cfg, subject, body):
+    host = cfg.get("smtp_host")
+    port = int(cfg.get("smtp_port", 587))
+    use_ssl = bool(cfg.get("smtp_use_ssl", False))
+    user = cfg.get("smtp_user")
+    password = cfg.get("smtp_password")
+    mail_from = cfg.get("mail_from") or user
+    mail_to = cfg.get("mail_to")
+    if not all([host, mail_from, mail_to]):
+        print(body, file=sys.stderr)
+        return False
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = mail_from
+    msg["To"] = mail_to
+    msg.set_content(body)
+
+    context = ssl.create_default_context()
+    if use_ssl:
+        with smtplib.SMTP_SSL(host, port, timeout=20, context=context) as smtp:
+            if user and password:
+                smtp.login(user, password)
+            smtp.send_message(msg)
+    else:
+        with smtplib.SMTP(host, port, timeout=20) as smtp:
+            smtp.ehlo()
+            smtp.starttls(context=context)
+            smtp.ehlo()
+            if user and password:
+                smtp.login(user, password)
+            smtp.send_message(msg)
+    return True
+
+
+def main():
+    test_mode = "--test" in sys.argv[1:]
+    cfg_path = CONFIG_PATH if CONFIG_PATH.exists() else FALLBACK_CONFIG_PATH
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
+    hostname = socket.gethostname()
+    am_url = cfg.get("alertmanager_url")
+
+    device = os.environ.get("SMARTD_DEVICE", "/dev/test" if test_mode else "unknown")
+    failtype = os.environ.get("SMARTD_FAILTYPE", "Test" if test_mode else "SmartError")
+    message = os.environ.get(
+        "SMARTD_MESSAGE",
+        "Test SMART alert from homelab-smartd-alert" if test_mode else "SMART error detected by smartd",
+    )
+    full_msg = os.environ.get("SMARTD_FULLMESSAGE", "")
+    if not full_msg and not sys.stdin.isatty():
+        try:
+            full_msg = sys.stdin.read().strip()
+        except Exception:
+            full_msg = ""
+
+    summary = f"SMART alert ({failtype}) on {hostname} ({device}): {message}"
+    description = (
+        f"Host: {hostname}\n"
+        f"Device: {device}\n"
+        f"Failure Type: {failtype}\n"
+        f"Message: {message}\n"
+    )
+    if full_msg:
+        description += f"\nDetails:\n{full_msg}\n"
+    description += f"\nInspect: sudo smartctl -a {device} && journalctl -k -n 50\n"
+
+    now_dt = datetime.now(timezone.utc)
+    ttl = timedelta(minutes=5) if test_mode else timedelta(hours=48)
+    alert = {
+        "labels": {
+            "alertname": "HomelabSmartdAlert",
+            "severity": "info" if test_mode else "critical",
+            "category": "health",
+            "host": hostname,
+            "device": device,
+            "failtype": failtype,
+            "source": "smartd",
+        },
+        "annotations": {
+            "summary": summary,
+            "description": description,
+        },
+        "startsAt": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "endsAt": (now_dt + ttl).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+    if am_url:
+        try:
+            push_alertmanager(am_url, alert)
+            print(f"Pushed smartd alert for {device} to Alertmanager ({am_url})")
+            return 0
+        except Exception as exc:
+            print(f"WARN: Alertmanager push failed ({exc}); falling back to direct SMTP", file=sys.stderr)
+
+    send_email(cfg, f"[{hostname}] {summary}", description)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

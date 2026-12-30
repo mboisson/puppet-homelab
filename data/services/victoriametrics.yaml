@@ -1,0 +1,14 @@
+---
+# VictoriaMetrics (bare-metal static binary + systemd; Prometheus & InfluxDB API).
+homelab::victoriametrics::version: 'v1.159.0'
+homelab::victoriametrics::auto_update: false
+homelab::victoriametrics::auto_update_schedule: 'Sun *-*-* 03:00:00'
+homelab::victoriametrics::bind_addr: '127.0.0.1'
+homelab::victoriametrics::port: 8428
+homelab::victoriametrics::local_host: 'vm'
+homelab::victoriametrics::retention_period: '1y'
+homelab::victoriametrics::data_dir: '/var/lib/victoriametrics'
+homelab::victoriametrics::scrape_interval: '30s'
+homelab::victoriametrics::influx_skip_single_field: false
+homelab::victoriametrics::extra_scrape_configs: []
+homelab::victoriametrics::allowed_cidrs: []

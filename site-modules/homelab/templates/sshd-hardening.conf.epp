@@ -1,0 +1,18 @@
+<%- |
+  Boolean           $password_auth,
+  Integer[1, 65535] $port,
+| -%>
+# Managed by Puppet (homelab::hardening)
+# Prefix 00- ensures first-match precedence over Ubuntu's 50-cloud-init.conf.
+Port <%= $port %>
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication <%= $password_auth ? { true => 'yes', default => 'no' } %>
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+X11Forwarding no
+AllowAgentForwarding no
+MaxAuthTries 3
+LoginGraceTime 30
+ClientAliveInterval 300
+ClientAliveCountMax 2

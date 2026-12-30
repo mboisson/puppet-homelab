@@ -1,0 +1,47 @@
+<%- |
+  String[1] $active_bin,
+  String[1] $data_dir,
+  String[1] $listen_addr,
+  String[1] $retention_period,
+  String[1] $scrape_file,
+  String[1] $admin_env,
+  Boolean   $influx_skip_single_field,
+| -%>
+# Managed by Puppet (homelab::victoriametrics)
+[Unit]
+Description=VictoriaMetrics single-node time-series database
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=victoriametrics
+Group=victoriametrics
+EnvironmentFile=<%= $admin_env %>
+ExecStart=<%= $active_bin %> \
+  -storageDataPath=<%= $data_dir %> \
+  -httpListenAddr=<%= $listen_addr %> \
+  -retentionPeriod=<%= $retention_period %> \
+  -promscrape.config=<%= $scrape_file %> \
+  -deleteAuthKey=${VM_ADMIN_KEY} \
+  -reloadAuthKey=${VM_ADMIN_KEY}<% if $influx_skip_single_field { %> \
+  -influxSkipSingleField<% } %>
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=<%= $data_dir %>
+
+[Install]
+WantedBy=multi-user.target

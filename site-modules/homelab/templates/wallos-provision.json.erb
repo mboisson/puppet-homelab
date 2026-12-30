@@ -1,0 +1,23 @@
+<%- require 'json' -%>
+<%= JSON.pretty_generate({
+  'url'                    => "http://127.0.0.1:#{@port}",
+  'db_path'                => "#{@db_dir}/wallos.db",
+  'db_uid'                 => 82,
+  'db_gid'                 => 82,
+  'admin_username'         => @admin_username,
+  'admin_email'            => @effective_admin_email,
+  'admin_password'         => @admin_password,
+  'currency'               => @currency.to_s.upcase,
+  'language'               => @language,
+  'allow_registration'     => @allow_registration,
+  'smtp_enabled'           => @smtp_ready,
+  'smtp_host'              => @smtp_ready ? @smtp_host : nil,
+  'smtp_port'              => @smtp_ready ? @smtp_port : nil,
+  'smtp_encryption'        => @smtp_use_ssl ? 'ssl' : 'tls',
+  'smtp_user'              => @smtp_ready ? @smtp_user : nil,
+  'smtp_password'          => @smtp_ready ? @smtp_password : nil,
+  'mail_from'              => @smtp_ready ? @effective_from : nil,
+  'pushover_enabled'       => @pushover_ready,
+  'pushover_user_key'      => @pushover_ready ? @pushover_user_key : nil,
+  'pushover_api_token'     => @pushover_ready ? @pushover_api_token : nil,
+}) %>

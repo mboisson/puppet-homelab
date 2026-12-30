@@ -1,0 +1,80 @@
+<%
+  require 'json'
+  require 'uri'
+
+  features = @enabled_features || {}
+  local_domain = scope['homelab::local_domain'].to_s
+  local_scheme = (scope['homelab::local_scheme'] || 'http').to_s
+  local_to_public = @local_to_public || {}
+
+  normalize_local_url = lambda do |url|
+    return url unless local_scheme == 'https'
+    begin
+      uri = URI.parse(url.to_s)
+      host = (uri.host || '').downcase
+      if uri.scheme == 'http' && host.end_with?(".#{local_domain.downcase}")
+        uri.scheme = 'https'
+        return uri.to_s
+      end
+    rescue URI::InvalidURIError
+      nil
+    end
+    url
+  end
+
+  derive_remote_url = lambda do |item|
+    return item['remote_url'] if item['remote_url']
+    begin
+      uri = URI.parse(item['url'].to_s)
+      host = (uri.host || '').downcase
+      suffix = ".#{local_domain.downcase}"
+      if host.end_with?(suffix)
+        short = host[0...-suffix.length]
+        pub = local_to_public[short]
+        if pub
+          path = uri.path.to_s
+          path = '' if path == '/'
+          return "https://#{pub}#{path}"
+        end
+      end
+    rescue URI::InvalidURIError
+      nil
+    end
+    nil
+  end
+
+  filtered_sections = (@sections || []).each_with_object([]) do |sec, acc|
+    items = (sec['items'] || []).each_with_object([]) do |item, iacc|
+      feat = item['feature']
+      next if feat && !features[feat]
+      cleaned = item.reject { |k, _| k == 'feature' }
+      cleaned['url'] = normalize_local_url.call(cleaned['url']) if cleaned['url']
+      remote_url = derive_remote_url.call(cleaned)
+      cleaned['remote_url'] = remote_url if remote_url
+      iacc << cleaned
+    end
+    next if items.empty?
+    acc << sec.merge('items' => items)
+  end
+
+  grafana_pub = local_to_public['grafana']
+  remote_am_url = grafana_pub ? "https://#{grafana_pub}/alerting/silences" : nil
+
+  payload = {
+    'title'                   => @page_title,
+    'local_domain'            => local_domain,
+    'local_scheme'            => local_scheme,
+    'public_host'             => @remote_enabled ? @effective_public_host : nil,
+    'alertmanager_host'       => scope['homelab::alertmanager::local_host'],
+    'remote_alertmanager_url' => remote_am_url,
+    'refresh_seconds'         => @refresh_sec,
+    'telemetry'               => {
+      'wan_probe_target' => @wan_probe_target,
+      'wan_probe_label'  => @wan_probe_label,
+      'vpn_probe_target' => @vpn_probe_target,
+      'vpn_probe_label'  => @vpn_probe_label,
+    },
+    'sections'                => filtered_sections,
+  }
+-%>
+<%= JSON.pretty_generate(payload) %>

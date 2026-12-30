@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Idempotently configure Grafana Alerting admin_config (alertmanagersChoice).
+
+Managed by Puppet (homelab::grafana).
+
+Routes Grafana-managed alerts exclusively to the external Prometheus
+Alertmanager datasource ('external') when homelab::alertmanager is enabled, so
+all alerts and timed silences live in one unified engine without duplicate
+internal emails.
+"""
+
+import base64
+import json
+import pathlib
+import sys
+import time
+import urllib.error
+import urllib.request
+
+CONFIG_PATH = pathlib.Path("/etc/grafana/homelab-alerting.json")
+
+
+def api_request(base_url, auth_header, method, path, payload=None):
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Authorization": auth_header}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        f"{base_url}{path}", data=data, headers=headers, method=method
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = resp.read().decode("utf-8")
+            return resp.status, (json.loads(body) if body else {})
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8", "replace")
+        try:
+            parsed = json.loads(body)
+        except Exception:
+            parsed = {"message": body}
+        return err.code, parsed
+
+
+def wait_for_grafana(base_url, timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"{base_url}/api/health", timeout=2) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(1)
+    return False
+
+
+def main():
+    check_only = "--check" in sys.argv[1:]
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+
+    desired = cfg.get("alertmanagers_choice") or "internal"
+    base_url = f"http://127.0.0.1:{cfg['port']}"
+    admin_user = cfg.get("admin_user", "admin")
+    admin_pass = cfg.get("admin_password") or "admin"
+
+    if not wait_for_grafana(base_url, timeout=5 if check_only else 30):
+        print("Grafana API is not reachable", file=sys.stderr)
+        return 1
+
+    auth_b64 = base64.b64encode(
+        f"{admin_user}:{admin_pass}".encode("utf-8")
+    ).decode("ascii")
+    auth_header = f"Basic {auth_b64}"
+
+    st, current = api_request(base_url, auth_header, "GET", "/api/v1/ngalert/admin_config")
+    if st == 200 and current.get("alertmanagersChoice") == desired:
+        return 0
+    if st not in (200, 404):
+        print(
+            f"Failed to query Grafana ngalert admin_config (HTTP {st}): {current}",
+            file=sys.stderr,
+        )
+        return 1
+    if check_only:
+        return 1
+
+    st, res = api_request(
+        base_url,
+        auth_header,
+        "POST",
+        "/api/v1/ngalert/admin_config",
+        {"alertmanagersChoice": desired},
+    )
+    if st not in (200, 201, 202):
+        print(
+            f"Failed to set alertmanagersChoice='{desired}' (HTTP {st}): {res}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

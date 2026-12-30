@@ -1,0 +1,375 @@
+<%- |
+  String[1] $vl_url,
+  String[1] $config_file,
+  String[1] $timezone,
+| -%>
+#!/usr/bin/env python3
+"""Stream Hubitat Elevation live logsocket (ws://<hub>/logsocket) into VictoriaLogs.
+
+Managed by Puppet (homelab::victorialogs).
+
+Uses a pure Python standard-library RFC 6455 WebSocket client (zero external
+pip dependencies). Optionally authenticates against /login if Hub Login
+Security credentials are configured in /etc/homelab/hubitat-logs.json.
+"""
+
+import base64
+from datetime import datetime, timezone
+import hashlib
+import http.cookiejar
+import json
+import os
+import pathlib
+import re
+import signal
+import socket
+import ssl
+import struct
+import sys
+import time
+import urllib.parse
+import urllib.request
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
+
+VL_URL = "<%= $vl_url %>"
+CONFIG_PATH = pathlib.Path("<%= $config_file %>")
+HUB_TZ_NAME = "<%= $timezone %>"
+HTML_TAG_RE = re.compile(r"<[^>]+>")
+WS_PING_INTERVAL = 30.0
+WS_PONG_TIMEOUT = 15.0
+RUNNING = True
+
+
+def _handle_signal(_signum, _frame):
+    global RUNNING
+    RUNNING = False
+
+
+def strip_html(text):
+    return HTML_TAG_RE.sub("", str(text or "")).strip()
+
+
+def format_hub_time(raw_time, tz_name=HUB_TZ_NAME):
+    """Convert Hubitat 'YYYY-MM-DD HH:MM:SS.SSS' local timestamp to UTC RFC3339."""
+    s = str(raw_time or "").strip()
+    tz = ZoneInfo(tz_name) if (ZoneInfo and tz_name) else timezone.utc
+    for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
+        try:
+            dt = datetime.strptime(s, fmt).replace(tzinfo=tz)
+            return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        except ValueError:
+            continue
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def transform_log_event(hub_name, raw_payload, tz_name=HUB_TZ_NAME):
+    """Parse one Hubitat logsocket JSON message into a VictoriaLogs entry dict."""
+    try:
+        data = json.loads(raw_payload)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    msg = strip_html(data.get("msg", ""))
+    if not msg:
+        return None
+    level = str(data.get("level") or "info").lower()
+    if level == "warning":
+        level = "warn"
+    return {
+        "_time": format_hub_time(data.get("time"), tz_name=tz_name),
+        "_msg": msg,
+        "source": "hubitat",
+        "hub": hub_name,
+        "type": str(data.get("type") or "unknown").lower(),
+        "level": level,
+        "app_name": str(data.get("name") or "unknown"),
+        "entity_id": str(data.get("id") or ""),
+    }
+
+
+def login_hubitat_cookie(hub_url, username, password):
+    """Authenticate to Hubitat Hub Login Security and return Cookie header value."""
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    data = urllib.parse.urlencode({"username": username, "password": password}).encode("utf-8")
+    req = urllib.request.Request(hub_url.rstrip("/") + "/login", data=data, method="POST")
+    with opener.open(req, timeout=15) as resp:
+        resp.read()
+    cookies = [f"{c.name}={c.value}" for c in jar]
+    return "; ".join(cookies) if cookies else None
+
+
+def encode_ws_frame(opcode, payload=b""):
+    """Encode a masked client-to-server RFC 6455 WebSocket frame."""
+    header = bytearray([0x80 | (opcode & 0x0F)])
+    length = len(payload)
+    if length < 126:
+        header.append(0x80 | length)
+    elif length < 65536:
+        header.append(0x80 | 126)
+        header.extend(struct.pack("!H", length))
+    else:
+        header.append(0x80 | 127)
+        header.extend(struct.pack("!Q", length))
+    mask = os.urandom(4)
+    header.extend(mask)
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+    return bytes(header) + masked
+
+
+def _enable_tcp_keepalive(sock):
+    """Enable OS-level TCP keepalive probes to detect half-open sockets promptly."""
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    except OSError:
+        return
+    for attr, val in (
+        ("TCP_KEEPIDLE", 30),
+        ("TCP_KEEPINTVL", 10),
+        ("TCP_KEEPCNT", 3),
+        ("TCP_USER_TIMEOUT", 15000),
+    ):
+        opt = getattr(socket, attr, None)
+        if opt is not None:
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, opt, val)
+            except OSError:
+                pass
+
+
+def _recv_exact(sock, n, allow_initial_timeout=False):
+    buf = bytearray()
+    while len(buf) < n:
+        try:
+            chunk = sock.recv(n - len(buf))
+        except socket.timeout:
+            if allow_initial_timeout and not buf:
+                raise
+            raise ConnectionError("WebSocket frame read timed out mid-frame")
+        if not chunk:
+            raise ConnectionError("WebSocket closed by peer")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def read_ws_frame(sock):
+    """Read one RFC 6455 frame and return (fin, opcode, payload_bytes)."""
+    b0, b1 = _recv_exact(sock, 2, allow_initial_timeout=True)
+    fin = bool(b0 & 0x80)
+    opcode = b0 & 0x0F
+    masked = bool(b1 & 0x80)
+    length = b1 & 0x7F
+    if length == 126:
+        length = struct.unpack("!H", _recv_exact(sock, 2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", _recv_exact(sock, 8))[0]
+    mask = _recv_exact(sock, 4) if masked else None
+    payload = _recv_exact(sock, length) if length > 0 else b""
+    if mask:
+        payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+    return fin, opcode, payload
+
+
+def connect_logsocket(hub_url, cookie_header=None):
+    parsed = urllib.parse.urlparse(hub_url)
+    use_tls = parsed.scheme == "https"
+    host = parsed.hostname
+    port = parsed.port or (443 if use_tls else 80)
+    path = (parsed.path.rstrip("/") + "/logsocket") if parsed.path else "/logsocket"
+
+    raw_sock = socket.create_connection((host, port), timeout=15)
+    _enable_tcp_keepalive(raw_sock)
+    if use_tls:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        sock = ctx.wrap_socket(raw_sock, server_hostname=host)
+    else:
+        sock = raw_sock
+
+    ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+    headers = [
+        f"GET {path} HTTP/1.1",
+        f"Host: {host}:{port}",
+        "Upgrade: websocket",
+        "Connection: Upgrade",
+        f"Sec-WebSocket-Key: {ws_key}",
+        "Sec-WebSocket-Version: 13",
+    ]
+    if cookie_header:
+        headers.append(f"Cookie: {cookie_header}")
+    request_bytes = ("\r\n".join(headers) + "\r\n\r\n").encode("ascii")
+    sock.sendall(request_bytes)
+
+    resp_buf = bytearray()
+    while b"\r\n\r\n" not in resp_buf:
+        chunk = sock.recv(4096)
+        if not chunk:
+            sock.close()
+            raise ConnectionError("EOF during WebSocket handshake")
+        resp_buf.extend(chunk)
+        if len(resp_buf) > 32768:
+            sock.close()
+            raise ConnectionError("WebSocket handshake header too large")
+
+    head, leftover = bytes(resp_buf).split(b"\r\n\r\n", 1)
+    status_line = head.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+    if " 101 " not in status_line:
+        sock.close()
+        raise ConnectionError(f"WebSocket handshake failed: {status_line}")
+
+    expected_accept = base64.b64encode(
+        hashlib.sha1((ws_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+    ).decode("ascii")
+    if expected_accept.lower() not in head.decode("ascii", errors="replace").lower():
+        sock.close()
+        raise ConnectionError("Invalid Sec-WebSocket-Accept header")
+
+    sock.settimeout(5.0)
+    return sock, leftover
+
+
+def push_jsonline(vl_url, entries):
+    if not entries:
+        return True
+    endpoint = (
+        vl_url.rstrip("/")
+        + "/insert/jsonline?_stream_fields=source,hub,type,level&_msg_field=_msg&_time_field=_time"
+    )
+    body = ("\n".join(json.dumps(e, separators=(",", ":")) for e in entries) + "\n").encode("utf-8")
+    req = urllib.request.Request(
+        endpoint,
+        data=body,
+        headers={"Content-Type": "application/stream+json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return 200 <= resp.status < 300
+
+
+class _PrefixedSocket:
+    """Prepends leftover bytes read during the HTTP 101 upgrade handshake."""
+
+    def __init__(self, sock, leftover):
+        self._sock = sock
+        self._leftover = leftover
+
+    def recv(self, n):
+        if self._leftover:
+            out = self._leftover[:n]
+            self._leftover = self._leftover[n:]
+            return out
+        return self._sock.recv(n)
+
+    def sendall(self, data):
+        return self._sock.sendall(data)
+
+    def close(self):
+        return self._sock.close()
+
+
+def stream_hub(hub_name, hub_cfg):
+    hub_url = hub_cfg["url"]
+    username = hub_cfg.get("username")
+    password = hub_cfg.get("password")
+    backoff = 5
+    while RUNNING:
+        sock = None
+        batch = []
+        last_flush = time.monotonic()
+        frag_buf = bytearray()
+        try:
+            cookie = login_hubitat_cookie(hub_url, username, password) if (username and password) else None
+            raw_sock, leftover = connect_logsocket(hub_url, cookie_header=cookie)
+            sock = _PrefixedSocket(raw_sock, leftover)
+            print(f"Connected to Hubitat logsocket for '{hub_name}' ({hub_url})", flush=True)
+            backoff = 5
+            last_rx = time.monotonic()
+            ping_sent_at = None
+
+            while RUNNING:
+                try:
+                    fin, opcode, payload = read_ws_frame(sock)
+                except socket.timeout:
+                    now = time.monotonic()
+                    if batch and (now - last_flush) >= 2.0:
+                        push_jsonline(VL_URL, batch)
+                        batch.clear()
+                        last_flush = now
+                    if ping_sent_at is not None:
+                        if (now - ping_sent_at) >= WS_PONG_TIMEOUT:
+                            raise ConnectionError(
+                                f"WebSocket ping timeout after {WS_PONG_TIMEOUT:.0f}s (stale/half-open connection)"
+                            )
+                    elif (now - last_rx) >= WS_PING_INTERVAL:
+                        sock.sendall(encode_ws_frame(0x9, b"hb"))
+                        ping_sent_at = now
+                    continue
+
+                last_rx = time.monotonic()
+                ping_sent_at = None
+
+                if opcode == 0x8:  # Close
+                    break
+                if opcode == 0x9:  # Ping -> Pong
+                    sock.sendall(encode_ws_frame(0xA, payload))
+                    continue
+                if opcode == 0xA:  # Pong
+                    continue
+                if opcode in (0x1, 0x0):
+                    if opcode == 0x1:
+                        frag_buf = bytearray(payload)
+                    else:
+                        frag_buf.extend(payload)
+                    if fin:
+                        text = frag_buf.decode("utf-8", errors="replace")
+                        frag_buf.clear()
+                        entry = transform_log_event(hub_name, text)
+                        if entry:
+                            batch.append(entry)
+
+                if batch and (len(batch) >= 25 or (time.monotonic() - last_flush) >= 2.0):
+                    push_jsonline(VL_URL, batch)
+                    batch.clear()
+                    last_flush = time.monotonic()
+        except Exception as exc:
+            print(f"WARN: hubitat2logs[{hub_name}] error: {exc}; retrying in {backoff}s", file=sys.stderr, flush=True)
+        finally:
+            if batch:
+                try:
+                    push_jsonline(VL_URL, batch)
+                except Exception:
+                    pass
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+        for _ in range(backoff):
+            if not RUNNING:
+                break
+            time.sleep(1)
+        backoff = min(backoff * 2, 60)
+    return 0
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("Usage: hubitat2logs <hub-name>", file=sys.stderr)
+        return 2
+    hub_name = sys.argv[1]
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    if hub_name not in cfg:
+        print(f"ERROR: Hub '{hub_name}' not found in {CONFIG_PATH}", file=sys.stderr)
+        return 2
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+    return stream_hub(hub_name, cfg[hub_name])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

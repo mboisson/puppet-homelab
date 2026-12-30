@@ -1,0 +1,172 @@
+<%- |
+  String[1] $config_file,
+| -%>
+#!/usr/bin/env python3
+"""Declaratively reconcile Nextcloud system settings via `occ` inside Docker.
+
+Managed by Puppet (homelab::nextcloud).
+
+Applies trusted_domains, trusted_proxies, CA phone region, maintenance window,
+50 MB chunked uploads, brute-force protection, cron mode, Gmail SMTP (reused
+from homelab::update_alerts), and optional twofactor_totp app.
+
+Uses a stamp hash of the desired config at /var/lib/nextcloud/.provision.sha256
+so `--check` is fast and idempotent on Puppet runs.
+"""
+
+import hashlib
+import json
+import pathlib
+import subprocess
+import sys
+import time
+import urllib.request
+
+CONFIG_PATH = pathlib.Path("<%= $config_file %>")
+STAMP_PATH = pathlib.Path("/var/lib/nextcloud/.provision.sha256")
+
+
+def desired_hash(cfg: dict) -> str:
+    canonical = json.dumps(cfg, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def fetch_status(port: int, timeout: int = 5):
+    url = f"http://127.0.0.1:{port}/status.php"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            if resp.status != 200:
+                return None
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+
+
+def wait_until_installed(port: int, max_wait: int = 120):
+    deadline = time.monotonic() + max_wait
+    last_status = None
+    while time.monotonic() < deadline:
+        st = fetch_status(port)
+        if isinstance(st, dict):
+            last_status = st
+            if st.get("installed") is True and st.get("maintenance") is not True:
+                return st
+        time.sleep(3)
+    return last_status
+
+
+def build_occ_commands(cfg: dict) -> list:
+    """Build deterministic list of `occ` argument lists to apply."""
+    cmds = [
+        ["background:cron"],
+    ]
+    phone_region = cfg.get("default_phone_region")
+    if phone_region:
+        cmds.append(["config:system:set", "default_phone_region", "--value", str(phone_region)])
+    cmds.extend([
+        [
+            "config:system:set",
+            "maintenance_window_start",
+            "--type=integer",
+            "--value",
+            str(int(cfg.get("maintenance_window_utc", 1))),
+        ],
+        [
+            "config:system:set",
+            "auth.bruteforce.protection.enabled",
+            "--type=boolean",
+            "--value",
+            "true",
+        ],
+        [
+            "config:app:set",
+            "files",
+            "max_chunk_size",
+            "--value",
+            str(int(cfg.get("chunk_upload_bytes", 52428800))),
+        ],
+        ["config:system:set", "overwrite.cli.url", "--value", f"{cfg.get('local_scheme', 'http')}://{cfg['local_fqdn']}"],
+        ["config:system:set", "overwriteprotocol", "--value", str(cfg.get("local_scheme", "http"))],
+    ])
+
+    for idx, dom in enumerate(cfg.get("trusted_domains") or []):
+        cmds.append(["config:system:set", "trusted_domains", str(idx), "--value", str(dom)])
+
+    for idx, proxy in enumerate(cfg.get("trusted_proxies") or []):
+        cmds.append(["config:system:set", "trusted_proxies", str(idx), "--value", str(proxy)])
+
+    if cfg.get("smtp_ready") and cfg.get("smtp_host") and cfg.get("smtp_user") and cfg.get("smtp_password"):
+        cmds.extend([
+            ["config:system:set", "mail_smtpmode", "--value", "smtp"],
+            ["config:system:set", "mail_sendmailmode", "--value", "smtp"],
+            ["config:system:set", "mail_smtphost", "--value", str(cfg["smtp_host"])],
+            ["config:system:set", "mail_smtpport", "--value", str(cfg.get("smtp_port", 587))],
+            ["config:system:set", "mail_smtpauth", "--type=boolean", "--value", "true"],
+            ["config:system:set", "mail_smtpname", "--value", str(cfg["smtp_user"])],
+            ["config:system:set", "mail_smtppassword", "--value", str(cfg["smtp_password"])],
+            ["config:system:set", "mail_smtpsecure", "--value", "ssl" if cfg.get("smtp_use_ssl") else ""],
+        ])
+        if cfg.get("mail_from_address"):
+            cmds.append(["config:system:set", "mail_from_address", "--value", str(cfg["mail_from_address"])])
+        if cfg.get("mail_domain"):
+            cmds.append(["config:system:set", "mail_domain", "--value", str(cfg["mail_domain"])])
+
+    return cmds
+
+
+def run_occ(container: str, occ_args: list, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["/usr/bin/docker", "exec", "-u", "www-data", container, "php", "/var/www/html/occ"] + occ_args,
+        capture_output=True,
+        text=True,
+        check=check,
+    )
+
+
+def main():
+    check_only = "--check" in sys.argv[1:]
+    if not CONFIG_PATH.exists():
+        return 0
+
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    want_hash = desired_hash(cfg)
+
+    if check_only:
+        st = fetch_status(int(cfg["port"]))
+        if not isinstance(st, dict) or st.get("installed") is not True:
+            # Not installed yet (e.g. awaiting admin_password); don't block puppet apply.
+            return 0
+        if STAMP_PATH.exists() and STAMP_PATH.read_text(encoding="utf-8").strip() == want_hash:
+            return 0
+        return 1
+
+    st = wait_until_installed(int(cfg["port"]), max_wait=120)
+    if not isinstance(st, dict) or st.get("installed") is not True:
+        print(
+            "Nextcloud is not initialized yet (set homelab::nextcloud::admin_password in "
+            "data/secrets.eyaml or finish first-run setup in the web UI); skipping occ provisioning."
+        )
+        return 0
+
+    container = str(cfg["container_name"])
+    for occ_args in build_occ_commands(cfg):
+        res = run_occ(container, occ_args, check=False)
+        if res.returncode != 0:
+            print(f"ERROR: occ {' '.join(occ_args[:2])} failed: {res.stderr.strip()}", file=sys.stderr)
+            return 1
+
+    if cfg.get("enable_totp_app", True):
+        # Non-fatal if app store/bundle differs across major versions
+        run_occ(container, ["app:enable", "twofactor_totp"], check=False)
+
+    # Apply any pending DB indices/mime migrations quietly
+    run_occ(container, ["db:add-missing-indices", "--no-interaction"], check=False)
+
+    STAMP_PATH.parent.mkdir(parents=True, exist_ok=True)
+    STAMP_PATH.write_text(want_hash + "\n", encoding="utf-8")
+    print(f"Reconciled Nextcloud settings on container '{container}'.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

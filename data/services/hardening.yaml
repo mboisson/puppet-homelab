@@ -1,0 +1,64 @@
+---
+# OS Slimming & Security Hardening (Ubuntu LTS, Docker- & BLE-safe).
+homelab::hardening::remove_snapd: true
+homelab::hardening::purge_packages:
+  - 'apport'
+  - 'apport-symptoms'
+  - 'byobu'
+  - 'cloud-guest-utils'
+  - 'cloud-initramfs-copymods'
+  - 'cloud-initramfs-dyn-netconf'
+  - 'cups'
+  - 'cups-daemon'
+  - 'ftp'
+  - 'landscape-common'
+  - 'lxd-agent-loader'
+  - 'modemmanager'
+  - 'multipath-tools'
+  - 'multipath-tools-boot'
+  - 'nfs-common'
+  - 'open-vm-tools'
+  - 'openipmi'
+  - 'plymouth'
+  - 'popularity-contest'
+  - 'qemu-guest-agent'
+  - 'rpcbind'
+  - 'rsh-client'
+  - 'telnet'
+  - 'whoopsie'
+# squashfs is appended when remove_snapd is true; bluetooth/btusb when enable_bluetooth is false.
+homelab::hardening::disabled_kernel_modules:
+  - 'cramfs'
+  - 'freevxfs'
+  - 'jffs2'
+  - 'hfs'
+  - 'hfsplus'
+  - 'udf'
+  - 'dccp'
+  - 'sctp'
+  - 'rds'
+  - 'tipc'
+  - 'firewire-core'
+  - 'thunderbolt'
+homelab::hardening::blacklist_usb_storage: false
+homelab::hardening::manage_ssh: true
+homelab::hardening::ssh_password_auth: false
+homelab::hardening::ssh_port: 22
+homelab::hardening::manage_firewall: true
+homelab::hardening::lan_cidr: '192.168.1.0/24'
+homelab::hardening::enable_fail2ban: true
+homelab::hardening::enable_unattended_upgrades: true
+homelab::hardening::unattended_auto_reboot: false
+homelab::hardening::unattended_auto_reboot_time: '04:00'
+homelab::hardening::unattended_extra_origins:
+  - 'site=apt.grafana.com'
+  - 'site=download.docker.com'
+  - 'site=dl.cloudsmith.io'
+  - 'site=pkg.cloudflare.com'
+  - 'site=apt.voxpupuli.org'
+homelab::hardening::journal_max_use: '200M'
+homelab::hardening::enable_watchdog: true
+homelab::hardening::watchdog_sec: '30s'
+homelab::hardening::reboot_watchdog_sec: '10min'
+homelab::hardening::enable_ssh_login_alerts: true
+homelab::hardening::ssh_login_alert_ignore_ips: []

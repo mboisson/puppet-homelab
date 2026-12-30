@@ -1,0 +1,7 @@
+<%- |
+  Array[String[1]] $keys,
+| -%>
+# Managed by Puppet (homelab::base)
+<% $keys.each |$key| { -%>
+<%= $key %>
+<% } -%>

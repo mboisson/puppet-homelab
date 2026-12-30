@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Idempotently provision a Grafana 12 Git Sync repository via the Provisioning API.
+
+Managed by Puppet (homelab::grafana).
+
+Reads credentials and repository settings from /etc/grafana/homelab-gitsync.json
+(0600) so tokens/passwords never appear in process arguments or Puppet logs.
+"""
+
+import base64
+import json
+import pathlib
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CONFIG_PATH = pathlib.Path("/etc/grafana/homelab-gitsync.json")
+
+
+def api_request(base_url, auth_header, method, path, payload=None):
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Authorization": auth_header}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        f"{base_url}{path}", data=data, headers=headers, method=method
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = resp.read().decode("utf-8")
+            return resp.status, (json.loads(body) if body else {})
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8", "replace")
+        try:
+            parsed = json.loads(body)
+        except Exception:
+            parsed = {"message": body}
+        return err.code, parsed
+
+
+def wait_for_grafana(base_url, timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"{base_url}/api/health", timeout=2) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(1)
+    return False
+
+
+def spec_matches(existing, desired_spec):
+    cur = existing.get("spec") or {}
+    cur_gh = cur.get("github") or {}
+    des_gh = desired_spec["github"]
+    cur_sync = cur.get("sync") or {}
+    des_sync = desired_spec["sync"]
+    return (
+        cur.get("title") == desired_spec["title"]
+        and cur.get("type") == desired_spec["type"]
+        and cur.get("workflows") == desired_spec["workflows"]
+        and cur_gh.get("url") == des_gh["url"]
+        and cur_gh.get("branch") == des_gh["branch"]
+        and (cur_gh.get("path") or "") == (des_gh.get("path") or "")
+        and cur_sync.get("enabled") == des_sync["enabled"]
+        and cur_sync.get("target") == des_sync["target"]
+        and cur_sync.get("intervalSeconds") == des_sync["intervalSeconds"]
+    )
+
+
+def main():
+    check_only = "--check" in sys.argv[1:]
+    cfg = json.loads(CONFIG_PATH.read_text())
+
+    github_token = cfg.get("github_token")
+    if not github_token or str(github_token).startswith("REPLACE_"):
+        # Token not configured yet; nothing to reconcile via API.
+        return 0
+
+    base_url = f"http://127.0.0.1:{cfg['port']}"
+    admin_user = cfg.get("admin_user", "admin")
+    admin_pass = cfg.get("admin_password") or "admin"
+    repo_name = cfg["repo_name"]
+
+    if not wait_for_grafana(base_url, timeout=5 if check_only else 30):
+        print("Grafana API is not reachable", file=sys.stderr)
+        return 1
+
+    auth_b64 = base64.b64encode(f"{admin_user}:{admin_pass}".encode("utf-8")).decode("ascii")
+    auth_header = f"Basic {auth_b64}"
+
+    desired_spec = {
+        "title": cfg["title"],
+        "type": "github",
+        "workflows": cfg.get("workflows") or ["write", "branch"],
+        "github": {
+            "url": cfg["github_url"],
+            "branch": cfg.get("branch") or "main",
+            "path": cfg.get("path") or "",
+        },
+        "sync": {
+            "enabled": True,
+            "target": "folder",
+            "intervalSeconds": int(cfg.get("interval_seconds", 60)),
+        },
+    }
+
+    api_base = "/apis/provisioning.grafana.app/v0alpha1/namespaces/default/repositories"
+    repo_path = f"{api_base}/{urllib.parse.quote(repo_name, safe='')}"
+
+    st, existing = api_request(base_url, auth_header, "GET", repo_path)
+
+    if st == 404:
+        if check_only:
+            return 1
+        payload = {
+            "apiVersion": "provisioning.grafana.app/v0alpha1",
+            "kind": "Repository",
+            "metadata": {"name": repo_name},
+            "spec": desired_spec,
+            "secure": {"token": {"create": github_token}},
+        }
+        st, res = api_request(base_url, auth_header, "POST", api_base, payload)
+        if st not in (200, 201):
+            print(
+                f"Failed to create Git Sync repository '{repo_name}' (HTTP {st}): {res}",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
+
+    if st == 200:
+        if spec_matches(existing, desired_spec):
+            return 0
+        if check_only:
+            return 1
+        metadata = {"name": repo_name}
+        rv = (existing.get("metadata") or {}).get("resourceVersion")
+        if rv:
+            metadata["resourceVersion"] = rv
+        payload = {
+            "apiVersion": "provisioning.grafana.app/v0alpha1",
+            "kind": "Repository",
+            "metadata": metadata,
+            "spec": desired_spec,
+            "secure": {"token": {"create": github_token}},
+        }
+        st, res = api_request(base_url, auth_header, "PUT", repo_path, payload)
+        if st not in (200, 201):
+            print(
+                f"Failed to update Git Sync repository '{repo_name}' (HTTP {st}): {res}",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
+
+    print(
+        f"Failed to query Git Sync repository '{repo_name}' (HTTP {st}): {existing}",
+        file=sys.stderr,
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

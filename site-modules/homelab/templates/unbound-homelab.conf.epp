@@ -1,0 +1,42 @@
+<%- |
+  Integer[1, 65535] $unbound_port,
+| -%>
+# Managed by Puppet (homelab::dns)
+# Local DNSSEC-validating recursive resolver for AdGuard Home.
+# Preserves SSHFP records and returns the DNSSEC AD (Authenticated Data) bit.
+server:
+  verbosity: 0
+  interface: 127.0.0.1
+  port: <%= $unbound_port %>
+  do-ip4: yes
+  do-udp: yes
+  do-tcp: yes
+  do-ip6: no
+
+  access-control: 127.0.0.0/8 allow
+  access-control: 0.0.0.0/0 refuse
+
+  # DNSSEC validation (uses Ubuntu's default root-auto-trust-anchor-file.conf)
+  harden-glue: yes
+  harden-dnssec-stripped: yes
+  harden-below-nxdomain: yes
+  use-caps-for-id: no
+  qname-minimisation: yes
+  prefetch: yes
+  prefetch-key: yes
+
+  # Prevent EDNS0 UDP fragmentation on large DNSSEC/SSHFP responses
+  edns-buffer-size: 1232
+
+  # DNS rebinding protection (local LAN overrides live in AdGuard Home rewrites)
+  private-address: 192.168.0.0/16
+  private-address: 169.254.0.0/16
+  private-address: 172.16.0.0/12
+  private-address: 10.0.0.0/8
+  private-address: fd00::/8
+  private-address: fe80::/10
+
+  num-threads: 1
+  msg-cache-size: 16m
+  rrset-cache-size: 32m
+  so-rcvbuf: 1m

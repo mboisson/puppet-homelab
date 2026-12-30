@@ -1,0 +1,7 @@
+<%- require 'json' -%>
+<%= JSON.pretty_generate({
+  'port'                 => @port,
+  'admin_user'           => @admin_user,
+  'admin_password'       => @admin_password,
+  'alertmanagers_choice' => @alertmanagers_choice,
+}) %>

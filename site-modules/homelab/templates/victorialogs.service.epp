@@ -1,0 +1,43 @@
+<%- |
+  String[1]           $active_bin,
+  String[1]           $data_dir,
+  String[1]           $listen_addr,
+  String[1]           $retention_period,
+  Optional[String[1]] $syslog_udp_addr,
+  Optional[String[1]] $syslog_tcp_addr,
+| -%>
+# Managed by Puppet (homelab::victorialogs)
+[Unit]
+Description=VictoriaLogs single-node structured log database
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=victorialogs
+Group=victorialogs
+ExecStart=<%= $active_bin %> \
+  -storageDataPath=<%= $data_dir %> \
+  -httpListenAddr=<%= $listen_addr %> \
+  -retentionPeriod=<%= $retention_period %><% if $syslog_udp_addr != undef { %> \
+  -syslog.listenAddr.udp=<%= $syslog_udp_addr %><% } %><% if $syslog_tcp_addr != undef { %> \
+  -syslog.listenAddr.tcp=<%= $syslog_tcp_addr %><% } %>
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=<%= $data_dir %>
+
+[Install]
+WantedBy=multi-user.target

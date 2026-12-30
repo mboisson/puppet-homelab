@@ -1,0 +1,161 @@
+# Integrates an ASUS AsusWRT router over key-only LAN SSH:
+#   - 1-minute lightweight telemetry exporter (WAN/LAN/VPN bytes & drops, CPU & Wi-Fi
+#     radio temps, RAM, uptime, Wi-Fi clients, WireGuard/OpenVPN status, DHCP leases)
+#   - Nightly encrypted router config backups (nvram.cfg, nvram-show.txt, /jffs)
+#     folded into homelab-backup -> Restic
+#   - Cached DHCP lease hostname enrichment for homelab-lan-watch
+#   - Daily security & firmware update audit (UPnP, WAN HTTP/SSH, VSERVER port
+#     forwards, and firmware update notifications)
+#
+# All hooks gracefully no-op until the dedicated Ed25519 SSH private key is
+# configured via homelab::router::ssh_key_content in secrets.eyaml (or placed
+# manually at $ssh_key_path).
+class homelab::router (
+  Boolean $enabled                             = false,
+  String[1] $host                              = '192.168.1.1',
+  String[1] $local_host                        = 'router',
+  Integer[1, 65535] $ssh_port                  = 22,
+  String[1] $ssh_user                          = 'admin',
+  String[1] $ssh_key_path                      = '/etc/homelab/router_ssh_key',
+  Optional[String[1]] $ssh_key_content         = undef,
+  Optional[String[1]] $ssh_host_key            = undef,
+  Boolean $use_forced_command                  = true,
+  Boolean $enable_stats                        = true,
+  String[1] $stats_interval                    = '1min',
+  Boolean $enable_backup                       = true,
+  Boolean $enable_audit                        = true,
+  Boolean $enable_lan_watch_leases             = true,
+  Array[String[1]] $allowed_vserver_ports      = [],
+  Array[String[1]] $tracked_ifaces             = ['br0', 'tun21', 'wgs1'],
+  Integer[50, 105] $alert_temp_celsius         = 85,
+  Integer[0] $expected_aimesh_nodes            = 0,
+) {
+  $config_dir      = '/etc/homelab'
+  $config_file     = "${config_dir}/router.json"
+  $known_hosts     = "${config_dir}/router_known_hosts"
+  $state_dir       = '/var/lib/homelab-router'
+  $leases_cache    = "${state_dir}/dhcp_leases.json"
+  $textfile_dir    = '/var/lib/prometheus/node-exporter'
+  $textfile_path   = "${textfile_dir}/router.prom"
+  $stats_bin       = '/usr/local/sbin/homelab-router-stats'
+  $backup_bin      = '/usr/local/sbin/homelab-backup-router'
+  $backup_status   = '/var/lib/homelab-backup/status.json'
+  homelab::systemd_reload { 'router': }
+
+  if $enabled {
+    file { $state_dir:
+      ensure => directory,
+      owner  => 'root',
+      group  => 'root',
+      mode   => '0750',
+    }
+
+    if $ssh_host_key != undef {
+      file { $known_hosts:
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0644',
+        content => "${ssh_host_key}\n",
+        require => File[$config_dir],
+      }
+    }
+
+    if $ssh_key_content != undef {
+      file { $ssh_key_path:
+        ensure    => file,
+        owner     => 'root',
+        group     => 'root',
+        mode      => '0600',
+        show_diff => false,
+        content   => "${ssh_key_content}\n",
+        require   => File[$config_dir],
+      }
+    }
+
+    file { $config_file:
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0640',
+      content => template('homelab/router.json.erb'),
+      require => File[$config_dir],
+    }
+
+    file { $stats_bin:
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0750',
+      content => epp('homelab/router-stats.py.epp', {
+        'config_file'   => $config_file,
+        'textfile_path' => $textfile_path,
+        'leases_cache'  => $leases_cache,
+      }),
+      require => File[$config_file],
+    }
+
+    file { $backup_bin:
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0750',
+      content => epp('homelab/backup-router.py.epp', {
+        'config_file' => $config_file,
+        'status_file' => $backup_status,
+      }),
+      require => File[$config_file],
+    }
+
+    file { '/etc/systemd/system/homelab-router-stats.service':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0644',
+      content => epp('homelab/router-stats.service.epp', {
+        'stats_bin'    => $stats_bin,
+        'state_dir'    => $state_dir,
+        'textfile_dir' => $textfile_dir,
+      }),
+      require => [
+        File[$stats_bin],
+        File[$state_dir],
+      ],
+      notify  => Homelab::Systemd_reload['router'],
+    }
+
+    file { '/etc/systemd/system/homelab-router-stats.timer':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0644',
+      content => epp('homelab/router-stats.timer.epp', {
+        'interval' => $stats_interval,
+      }),
+      require => File['/etc/systemd/system/homelab-router-stats.service'],
+      notify  => [
+        Homelab::Systemd_reload['router'],
+        Service['homelab-router-stats.timer'],
+      ],
+    }
+
+    service { 'homelab-router-stats.timer':
+      ensure  => $enable_stats ? { true => running, default => stopped },
+      enable  => $enable_stats,
+      require => [
+        File['/etc/systemd/system/homelab-router-stats.service'],
+        File['/etc/systemd/system/homelab-router-stats.timer'],
+        Homelab::Systemd_reload['router'],
+      ],
+    }
+  } else {
+    service { 'homelab-router-stats.timer':
+      ensure => stopped,
+      enable => false,
+    }
+
+    file { [$config_file, $known_hosts, $stats_bin, $backup_bin, $textfile_path, $leases_cache]:
+      ensure => absent,
+    }
+  }
+}

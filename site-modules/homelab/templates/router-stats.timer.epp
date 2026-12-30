@@ -1,0 +1,12 @@
+<%- | String[1] $interval | -%>
+# Managed by Puppet (homelab::router)
+[Unit]
+Description=Periodic ASUS router telemetry & DHCP lease sync
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=<%= $interval %>
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

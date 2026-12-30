@@ -1,0 +1,13 @@
+---
+# Scrypted — Apple HomeKit Secure Video bridge for RTSP/ONVIF cameras.
+homelab::scrypted::image: 'ghcr.io/koush/scrypted:latest'
+homelab::scrypted::container_name: 'scrypted'
+homelab::scrypted::data_dir: '/var/lib/scrypted'
+homelab::scrypted::http_port: 11080
+homelab::scrypted::https_port: 10443
+homelab::scrypted::local_host: 'scrypted'
+homelab::scrypted::memory_limit: '1g'
+homelab::scrypted::enable_hwaccel: false
+homelab::scrypted::auto_update: false
+homelab::scrypted::auto_update_schedule: 'Sun *-*-* 03:45:00'
+homelab::scrypted::allowed_cidrs: []

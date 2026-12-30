@@ -1,0 +1,48 @@
+<%- require 'json' -%>
+<%= JSON.pretty_generate({
+  'expected_services'    => @expected_services,
+  'expected_stopped'     => @expected_stopped,
+  'expected_timers'             => @expected_timers,
+  'docker_containers'           => @docker_containers,
+  'expected_stopped_containers' => @expected_stopped_containers,
+  'http_checks'                 => @http_checks,
+  'vm_port'              => @vm_port,
+  'alertmanager_enabled' => @am_enabled,
+  'alertmanager_port'    => @am_port,
+  'caddy_local_access'   => @caddy_local_access,
+  'caddy_http_port'      => @caddy_http_port,
+  'caddy_local_tls'      => @caddy_local_tls,
+  'caddy_https_port'     => @caddy_https_port,
+  'caddy_tls_cert'       => @caddy_tls_cert,
+  'portal_enabled'       => @portal_enabled,
+  'portal_fqdn'          => @portal_fqdn,
+  'local_routes'         => @local_routes,
+  'dns' => {
+    'enabled'           => @dns_enabled,
+    'dns_port'          => @dns_port,
+    'unbound_port'      => @unbound_port,
+    'split_dns_enabled' => @split_dns_enabled,
+    'expected_local_ip' => @expected_local_ip,
+  },
+  'firewall' => {
+    'manage_firewall' => @manage_firewall,
+    'lan_cidr'        => @lan_cidr,
+  },
+  'backup' => {
+    'active'        => @bkp_active,
+    'targets'       => @enabled_bkp_targets,
+    'status_file'   => @backup_status_file,
+    'max_age_hours' => @backup_max_age_hours,
+  },
+  'listening_ports' => {
+    'expected_exposed_tcp' => @expected_exposed_tcp_ports,
+    'loopback_only_tcp'    => @loopback_only_tcp_ports,
+  },
+  'bluetooth' => {
+    'enabled'             => @bluetooth_enabled,
+    'disable_autosuspend' => @bluetooth_disable_autosusp,
+    'usb_devices'         => @bluetooth_usb_devices,
+    'disabled_adapters'   => @bluetooth_disabled_adapters,
+    'firmware_files'      => @bluetooth_firmware_files,
+  },
+}) %>

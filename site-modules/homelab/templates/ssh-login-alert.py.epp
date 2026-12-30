@@ -1,0 +1,190 @@
+<%- |
+  String $ignore_ips_csv = '',
+| -%>
+#!/usr/bin/env python3
+"""PAM sshd login notification hook: fires an instant Alertmanager/SMTP notice
+on every interactive SSH login without blocking or slowing down authentication.
+
+Managed by Puppet (homelab::hardening).
+Invoked via: session optional pam_exec.so seteuid /usr/local/sbin/homelab-ssh-login-alert
+"""
+
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+import ipaddress
+import json
+import os
+import pathlib
+import smtplib
+import socket
+import ssl
+import sys
+import urllib.request
+
+CONFIG_PATH = pathlib.Path("/etc/homelab/notifications.json")
+FALLBACK_CONFIG_PATH = pathlib.Path("/etc/homelab/update-alerts.json")
+IGNORE_IPS = [x.strip() for x in "<%= $ignore_ips_csv %>".split(",") if x.strip()]
+
+
+def is_ignored_ip(rhost, ignore_list=None):
+    if not rhost:
+        return False
+    entries = IGNORE_IPS if ignore_list is None else ignore_list
+    if not entries:
+        return False
+    try:
+        addr = ipaddress.ip_address(rhost.strip())
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+    except ValueError:
+        return rhost.strip() in entries
+    for raw in entries:
+        token = str(raw).strip()
+        if not token:
+            continue
+        try:
+            if "/" in token:
+                if addr in ipaddress.ip_network(token, strict=False):
+                    return True
+            else:
+                target = ipaddress.ip_address(token)
+                if isinstance(target, ipaddress.IPv6Address) and target.ipv4_mapped is not None:
+                    target = target.ipv4_mapped
+                if addr == target:
+                    return True
+        except ValueError:
+            if rhost.strip() == token:
+                return True
+    return False
+
+
+def build_ssh_login_alert(hostname, user, rhost, service, ssh_conn, now_dt=None):
+    if now_dt is None:
+        now_dt = datetime.now(timezone.utc)
+    summary = f"SSH login on {hostname}: {user} from {rhost}"
+    description = (
+        f"Host: {hostname}\n"
+        f"User: {user}\n"
+        f"Source IP: {rhost}\n"
+        f"Service: {service}\n"
+        f"Time (UTC): {now_dt.strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
+    )
+    if ssh_conn:
+        description += f"SSH_CONNECTION: {ssh_conn}\n"
+    return {
+        "labels": {
+            "alertname": "HomelabSshLogin",
+            "severity": "info",
+            "category": "security",
+            "host": hostname,
+            "ssh_user": user,
+            "source_ip": rhost,
+            "source": "pam_sshd",
+        },
+        "annotations": {
+            "summary": summary,
+            "description": description,
+        },
+        "startsAt": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "endsAt": (now_dt + timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+def deliver(alert):
+    cfg_path = CONFIG_PATH if CONFIG_PATH.exists() else FALLBACK_CONFIG_PATH
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
+    am_url = cfg.get("alertmanager_url")
+    if am_url:
+        try:
+            url = am_url.rstrip("/") + "/api/v2/alerts"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps([alert]).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                if 200 <= resp.status < 300:
+                    return
+        except Exception:
+            pass
+
+    host = cfg.get("smtp_host")
+    port = int(cfg.get("smtp_port", 587))
+    use_ssl = bool(cfg.get("smtp_use_ssl", False))
+    user = cfg.get("smtp_user")
+    password = cfg.get("smtp_password")
+    mail_from = cfg.get("mail_from") or user
+    mail_to = cfg.get("mail_to")
+    if not all([host, mail_from, mail_to]):
+        return
+
+    msg = EmailMessage()
+    msg["Subject"] = f"[{alert['labels']['host']}] {alert['annotations']['summary']}"
+    msg["From"] = mail_from
+    msg["To"] = mail_to
+    msg.set_content(alert["annotations"]["description"])
+
+    context = ssl.create_default_context()
+    try:
+        if use_ssl:
+            with smtplib.SMTP_SSL(host, port, timeout=10, context=context) as smtp:
+                if user and password:
+                    smtp.login(user, password)
+                smtp.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=10) as smtp:
+                smtp.ehlo()
+                smtp.starttls(context=context)
+                smtp.ehlo()
+                if user and password:
+                    smtp.login(user, password)
+                smtp.send_message(msg)
+    except Exception:
+        pass
+
+
+def main():
+    test_mode = "--test" in sys.argv[1:]
+    pam_type = os.environ.get("PAM_TYPE", "")
+    if not test_mode and pam_type != "open_session":
+        return 0
+
+    hostname = socket.gethostname()
+    user = os.environ.get("PAM_USER", "test-user" if test_mode else "unknown")
+    rhost = os.environ.get("PAM_RHOST", "127.0.0.1" if test_mode else "unknown")
+    if not test_mode and is_ignored_ip(rhost):
+        return 0
+    service = os.environ.get("PAM_SERVICE", "sshd")
+    ssh_conn = os.environ.get("SSH_CONNECTION", "")
+    alert = build_ssh_login_alert(hostname, user, rhost, service, ssh_conn)
+
+    if test_mode:
+        deliver(alert)
+        print(f"Sent test SSH login alert: {alert['annotations']['summary']}")
+        return 0
+
+    # Double-fork so PAM returns in <5ms and never delays SSH login.
+    try:
+        pid = os.fork()
+        if pid > 0:
+            return 0
+        os.setsid()
+        pid2 = os.fork()
+        if pid2 > 0:
+            os._exit(0)
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            try:
+                os.dup2(devnull, fd)
+            except OSError:
+                pass
+        os.close(devnull)
+        deliver(alert)
+        os._exit(0)
+    except Exception:
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,22 @@
+<%- |
+  String[1] $heartbeat_env,
+| -%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Managed by Puppet (homelab::monitoring)
+# Dead-man's-switch heartbeat ping (e.g. Healthchecks.io) so external monitoring
+# alerts you if the mini PC loses power, internet, or locks up.
+
+ENV_FILE="<%= $heartbeat_env %>"
+if [[ ! -r "${ENV_FILE}" ]]; then
+  exit 0
+fi
+
+# shellcheck source=/dev/null
+source "${ENV_FILE}"
+if [[ -z "${HEARTBEAT_URL:-}" ]]; then
+  exit 0
+fi
+
+/usr/bin/curl -fsS -m 10 --retry 3 --retry-delay 2 "${HEARTBEAT_URL}" >/dev/null

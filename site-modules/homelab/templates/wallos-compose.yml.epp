@@ -1,0 +1,27 @@
+<%- |
+  String[1]         $image,
+  String[1]         $container_name,
+  String[1]         $db_dir,
+  String[1]         $logos_dir,
+  Integer[1, 65535] $port,
+  String[1]         $timezone,
+  String[1]         $memory_limit,
+| -%>
+# Managed by Puppet (homelab::wallos)
+services:
+  wallos:
+    image: <%= $image %>
+    container_name: <%= $container_name %>
+    restart: unless-stopped
+    mem_limit: <%= $memory_limit %>
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - TZ=<%= $timezone %>
+    ports:
+      - "127.0.0.1:<%= $port %>:80"
+    volumes:
+      - <%= $db_dir %>:/var/www/html/db
+      - <%= $logos_dir %>:/var/www/html/images/uploads/logos
+      - /etc/localtime:/etc/localtime:ro

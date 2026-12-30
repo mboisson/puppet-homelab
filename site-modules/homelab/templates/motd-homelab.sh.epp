@@ -1,0 +1,104 @@
+<%- |
+  Boolean           $remote_access,
+  String[1]         $local_domain,
+  String[1]         $local_scheme,
+  Boolean           $am_enabled,
+  Integer[1, 65535] $am_port,
+| -%>
+#!/usr/bin/env bash
+# Managed by Puppet (homelab::base)
+# Zero-idle-RAM SSH login status banner; always exits 0 so logins are never delayed/blocked.
+
+set -u
+
+REMOTE_ACCESS="<%= $remote_access ? { true => 'ON (travel mode)', default => 'OFF (LAN-only)' } %>"
+LOCAL_DOMAIN="<%= $local_domain %>"
+LOCAL_SCHEME="<%= $local_scheme %>"
+AM_ENABLED="<%= $am_enabled ? { true => 'true', default => 'false' } %>"
+AM_PORT="<%= $am_port %>"
+
+HOST_NAME="$(hostname -s 2>/dev/null || echo homelab)"
+UPTIME_STR="$(uptime -p 2>/dev/null | sed 's/^up //' || echo unknown)"
+LOAD_STR="$(awk '{printf "%s %s %s", $1, $2, $3}' /proc/loadavg 2>/dev/null || echo n/a)"
+DISK_STR="$(df -h / 2>/dev/null | awk 'NR==2 {printf "%s / %s (%s)", $3, $2, $5}' || echo n/a)"
+MEM_STR="$(free -m 2>/dev/null | awk 'NR==2 {printf "%d / %d MiB (%.0f%%)", $3, $2, ($3/$2)*100}' || echo n/a)"
+
+MAX_TEMP="n/a"
+temp_val="$(python3 - <<'PY' 2>/dev/null || true
+import glob
+temps = []
+for pat in ("/sys/class/hwmon/hwmon*/temp*_input", "/sys/class/thermal/thermal_zone*/temp"):
+    for p in glob.glob(pat):
+        try:
+            v = int(open(p, encoding="utf-8").read().strip())
+            if 0 < v < 150000:
+                temps.append(v / 1000.0)
+        except OSError:
+            pass
+if temps:
+    print(f"{max(temps):.1f} C")
+PY
+)"
+if [[ -n "${temp_val}" ]]; then
+  MAX_TEMP="${temp_val}"
+fi
+
+CONTAINERS="n/a"
+if command -v docker >/dev/null 2>&1; then
+  c_list="$(docker ps --format '{{.Names}}' 2>/dev/null | sort | paste -sd ', ' - || true)"
+  if [[ -n "${c_list}" ]]; then
+    CONTAINERS="${c_list}"
+  else
+    CONTAINERS="none running"
+  fi
+fi
+
+BACKUP_STR="no status yet"
+if [[ -r /var/lib/homelab-backup/status.json ]]; then
+  b_out="$(python3 - <<'PY' 2>/dev/null || true
+import json, time
+data = json.load(open("/var/lib/homelab-backup/status.json", encoding="utf-8"))
+parts = []
+for name, entry in sorted(data.items()):
+    if name == "hubitat" or not isinstance(entry, dict):
+        continue
+    ok = "OK" if entry.get("last_ok") else "FAIL"
+    ts = entry.get("last_success_ts")
+    age = f"{(time.time() - float(ts)) / 3600.0:.1f}h ago" if ts else "never"
+    parts.append(f"{name}: {ok} ({age})")
+if parts:
+    print(", ".join(parts))
+PY
+)"
+  if [[ -n "${b_out}" ]]; then
+    BACKUP_STR="${b_out}"
+  fi
+fi
+
+ALERTS_STR="disabled"
+if [[ "${AM_ENABLED}" == "true" ]]; then
+  a_out="$(curl -fsS -m 1 "http://127.0.0.1:${AM_PORT}/api/v2/alerts?silenced=false&inhibited=false&active=true" 2>/dev/null | python3 -c 'import json,sys; items=json.load(sys.stdin); print("0 active" if not items else f"{len(items)} active: " + ", ".join(sorted({(i.get("labels") or {}).get("alertname","?") for i in items})[:4]))' 2>/dev/null || true)"
+  if [[ -n "${a_out}" ]]; then
+    ALERTS_STR="${a_out}"
+  else
+    ALERTS_STR="unreachable"
+  fi
+fi
+
+cat <<EOF
+
+================ Homelab Status (${HOST_NAME}) ================
+  Uptime / Load : ${UPTIME_STR}  (load ${LOAD_STR})
+  Temp / Memory : ${MAX_TEMP}  |  RAM ${MEM_STR}
+  Root Disk (/) : ${DISK_STR}
+  Containers    : ${CONTAINERS}
+  Last Backup   : ${BACKUP_STR}
+  Active Alerts : ${ALERTS_STR}
+  Remote Access : ${REMOTE_ACCESS}
+---------------------------------------------------------------
+  Portal: ${LOCAL_SCHEME}://home.${LOCAL_DOMAIN}   Alerts: ${LOCAL_SCHEME}://alerts.${LOCAL_DOMAIN}
+  Smoke : sudo /usr/local/sbin/homelab-smoke-test
+===============================================================
+
+EOF
+exit 0

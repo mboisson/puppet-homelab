@@ -1,0 +1,22 @@
+<%- |
+  String[1] $exporter_bin,
+  String[1] $data_dir,
+  String[1] $textfile_dir,
+  String[1] $state_dir,
+| -%>
+# Managed by Puppet (homelab::dns)
+[Unit]
+Description=Export AdGuard Home DNS query & block metrics to node_exporter textfile collector
+After=adguardhome.service prometheus-node-exporter.service
+
+[Service]
+Type=oneshot
+ExecStart=<%= $exporter_bin %>
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=<%= $data_dir %>
+ReadWritePaths=<%= $textfile_dir %> <%= $state_dir %>
+StandardOutput=journal
+StandardError=journal

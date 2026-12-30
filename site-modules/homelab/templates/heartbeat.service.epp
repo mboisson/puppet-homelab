@@ -1,0 +1,20 @@
+<%- |
+  String[1] $heartbeat_script,
+| -%>
+# Managed by Puppet (homelab::monitoring)
+[Unit]
+Description=Send dead-man's-switch liveness heartbeat ping
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $heartbeat_script %>
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+StandardOutput=journal
+StandardError=journal

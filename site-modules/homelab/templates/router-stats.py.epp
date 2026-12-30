@@ -1,0 +1,486 @@
+<%- |
+  String[1] $config_file,
+  String[1] $textfile_path,
+  String[1] $leases_cache,
+| -%>
+#!/usr/bin/env python3
+"""Collect ASUS AsusWRT router telemetry, DHCP leases, and security/firmware audit over SSH.
+
+Managed by Puppet (homelab::router).
+
+Modes:
+  homelab-router-stats           # collect metrics -> router.prom + cache dhcp_leases.json
+  homelab-router-stats --dry-run # print Prometheus metrics to stdout without writing files
+  homelab-router-stats --audit   # print JSON security & firmware audit findings for update-check
+"""
+
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+CONFIG_PATH = pathlib.Path("<%= $config_file %>")
+TEXTFILE_PATH = pathlib.Path("<%= $textfile_path %>")
+LEASES_CACHE_PATH = pathlib.Path("<%= $leases_cache %>")
+
+REMOTE_STATS_CMD = (
+    'echo "===NVRAM==="; '
+    'for k in productid firmver buildno extendno webs_state_flag webs_state_info '
+    'wan0_ifname wan0_gw_ifname upnp_enable misc_http_x sshd_enable '
+    'vpn_server1_state vpn_client1_state cfg_device_list; do '
+    'printf "%s=%s\\n" "$k" "$(nvram get "$k" 2>/dev/null)"; done; '
+    'echo "===UPTIME==="; cat /proc/uptime 2>/dev/null; '
+    'echo "===LOAD==="; cat /proc/loadavg 2>/dev/null; '
+    'echo "===MEM==="; head -n 5 /proc/meminfo 2>/dev/null; '
+    'echo "===THERMAL==="; cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true; '
+    'echo "===NET==="; cat /proc/net/dev 2>/dev/null; '
+    'echo "===WLTEMP==="; '
+    'for i in wl0 wl1 wl2; do '
+    'printf "%s %s\\n" "$i" "$(wl -i "$i" phy_tempsense 2>/dev/null | head -n1)"; done; '
+    'echo "===WLCLIENTS==="; '
+    'for i in $(awk -F: "/wl[0-9]+\\.[0-9]+:/{gsub(/ /,\"\",\\$1); print \\$1}" /proc/net/dev 2>/dev/null); do '
+    'printf "%s %s\\n" "$i" "$(wl -i "$i" assoclist 2>/dev/null | wc -l)"; done; '
+    'echo "===WG==="; wg show all dump 2>/dev/null || true; '
+    'echo "===LEASES==="; cat /var/lib/misc/dnsmasq.leases 2>/dev/null || true; '
+    'echo "===VSERVER==="; iptables -t nat -S VSERVER 2>/dev/null || true; '
+    'echo "===UPNP==="; iptables -t nat -S UPNP 2>/dev/null || true'
+)
+
+BAND_MAP = {"wl0": "2.4ghz", "wl1": "5ghz", "wl2": "6ghz"}
+MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+
+
+def _escape_label(val: str) -> str:
+    return str(val).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "")
+
+
+def atomic_write(path: pathlib.Path, content: str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def build_ssh_cmd(cfg: dict, remote_cmd: str) -> list:
+    cmd = [
+        "/usr/bin/ssh",
+        "-i", str(cfg["ssh_key_path"]),
+        "-p", str(cfg.get("ssh_port", 22)),
+        "-o", "IdentitiesOnly=yes",
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=8",
+        "-o", "ServerAliveInterval=5",
+        "-o", "ServerAliveCountMax=2",
+    ]
+    kh = cfg.get("known_hosts_path")
+    if kh and pathlib.Path(kh).is_file():
+        cmd.extend(["-o", f"UserKnownHostsFile={kh}", "-o", "StrictHostKeyChecking=yes"])
+    else:
+        cmd.extend(["-o", "StrictHostKeyChecking=accept-new"])
+    cmd.append(f"{cfg['ssh_user']}@{cfg['host']}")
+    cmd.append(remote_cmd)
+    return cmd
+
+
+def split_sections(raw: str) -> dict:
+    sections = {}
+    current = None
+    for line in raw.splitlines():
+        m = re.match(r"^===([A-Z0-9_]+)===$", line.strip())
+        if m:
+            current = m.group(1)
+            sections[current] = []
+        elif current is not None:
+            sections[current].append(line)
+    return sections
+
+
+def parse_router_snapshot(raw: str, now_ts=None, extra_ifaces=None) -> dict:
+    now_ts = float(time.time() if now_ts is None else now_ts)
+    sec = split_sections(raw)
+
+    nvram = {}
+    for line in sec.get("NVRAM") or []:
+        if "=" in line:
+            k, v = line.split("=", 1)
+            nvram[k.strip()] = v.strip()
+
+    uptime = None
+    for line in sec.get("UPTIME") or []:
+        parts = line.split()
+        if parts:
+            try:
+                uptime = float(parts[0])
+            except ValueError:
+                pass
+            break
+
+    loads = None
+    for line in sec.get("LOAD") or []:
+        parts = line.split()
+        if len(parts) >= 3:
+            try:
+                loads = (float(parts[0]), float(parts[1]), float(parts[2]))
+            except ValueError:
+                pass
+            break
+
+    mem_total = mem_avail = None
+    for line in sec.get("MEM") or []:
+        m = re.match(r"^(MemTotal|MemAvailable):\s+(\d+)\s+kB", line)
+        if m:
+            if m.group(1) == "MemTotal":
+                mem_total = int(m.group(2)) * 1024
+            elif m.group(1) == "MemAvailable":
+                mem_avail = int(m.group(2)) * 1024
+
+    cpu_temp = None
+    for line in sec.get("THERMAL") or []:
+        s = line.strip()
+        if s.lstrip("-").isdigit():
+            val = float(s)
+            cpu_temp = val / 1000.0 if val > 200 else val
+            break
+
+    wifi_temps = {}
+    for line in sec.get("WLTEMP") or []:
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] in BAND_MAP:
+            try:
+                wifi_temps[BAND_MAP[parts[0]]] = float(parts[1])
+            except ValueError:
+                pass
+
+    wifi_clients = {b: 0 for b in BAND_MAP.values()}
+    for line in sec.get("WLCLIENTS") or []:
+        parts = line.split()
+        if len(parts) >= 2:
+            prefix = parts[0].split(".", 1)[0]
+            if prefix in BAND_MAP and parts[1].isdigit():
+                wifi_clients[BAND_MAP[prefix]] += int(parts[1])
+
+    wan_if = nvram.get("wan0_gw_ifname") or nvram.get("wan0_ifname") or "vlan4094"
+    base_ifaces = set(extra_ifaces) if extra_ifaces is not None else {"br0", "br52", "tun21", "wgs1"}
+    tracked_ifaces = {wan_if} | base_ifaces
+    net_stats = {}
+    for line in sec.get("NET") or []:
+        if ":" not in line:
+            continue
+        iface, rest = line.split(":", 1)
+        iface = iface.strip()
+        if iface not in tracked_ifaces:
+            continue
+        cols = rest.split()
+        if len(cols) >= 16:
+            net_stats[iface] = {
+                "rx_bytes": int(cols[0]),
+                "rx_errs": int(cols[2]),
+                "rx_drop": int(cols[3]),
+                "tx_bytes": int(cols[8]),
+                "tx_errs": int(cols[10]),
+                "tx_drop": int(cols[11]),
+            }
+
+    wg_up = 0
+    wg_peers_total = 0
+    wg_peers_active = 0
+    for line in sec.get("WG") or []:
+        cols = line.split("\t")
+        if len(cols) == 5:
+            wg_up = 1
+        elif len(cols) >= 8:
+            wg_peers_total += 1
+            try:
+                hs = int(cols[5])
+                if hs > 0 and (now_ts - hs) <= 180:
+                    wg_peers_active += 1
+            except ValueError:
+                pass
+
+    ovpn_up = 1 if nvram.get("vpn_server1_state") == "2" else 0
+
+    # Parse AsusWRT AiMesh cfg_device_list: "<MODEL>IP>MAC>CAP_FLAG<..."
+    # CAP_FLAG=1 is the primary router (CAP); CAP_FLAG=0 are AiMesh nodes (RE).
+    aimesh_nodes = []
+    raw_cfg_devs = nvram.get("cfg_device_list") or ""
+    for chunk in raw_cfg_devs.split("<"):
+        if not chunk:
+            continue
+        parts = chunk.split(">")
+        if len(parts) >= 4 and parts[3] == "0":
+            aimesh_nodes.append({
+                "model": parts[0].strip(),
+                "ip": parts[1].strip(),
+                "mac": parts[2].strip().lower(),
+            })
+
+    leases = {}
+    for line in sec.get("LEASES") or []:
+        parts = line.split()
+        if len(parts) >= 4:
+            mac = parts[1].lower()
+            ip = parts[2]
+            host = parts[3]
+            if MAC_RE.match(mac):
+                leases[mac] = {
+                    "ip": ip,
+                    "hostname": "" if host == "*" else host,
+                }
+
+    return {
+        "nvram": nvram,
+        "wan_if": wan_if,
+        "uptime": uptime,
+        "loads": loads,
+        "mem_total": mem_total,
+        "mem_avail": mem_avail,
+        "cpu_temp": cpu_temp,
+        "wifi_temps": wifi_temps,
+        "wifi_clients": wifi_clients,
+        "net_stats": net_stats,
+        "ovpn_up": ovpn_up,
+        "wg_up": wg_up,
+        "wg_peers_total": wg_peers_total,
+        "wg_peers_active": wg_peers_active,
+        "aimesh_nodes": aimesh_nodes,
+        "leases": leases,
+        "vserver_lines": sec.get("VSERVER") or [],
+        "upnp_lines": sec.get("UPNP") or [],
+    }
+
+
+def evaluate_router_audit(parsed: dict, allowed_vserver_ports=None) -> dict:
+    """Return {'security_findings': [...], 'firmware_update': str|None}."""
+    allowed = {str(p).strip() for p in (allowed_vserver_ports or [])}
+    nvram = parsed.get("nvram") or {}
+    security_findings = []
+
+    if nvram.get("upnp_enable") not in ("", "0", None):
+        security_findings.append(f"Router UPnP is enabled (upnp_enable={nvram.get('upnp_enable')})")
+    if nvram.get("misc_http_x") not in ("", "0", None):
+        security_findings.append(f"Router WAN Web Admin UI is enabled (misc_http_x={nvram.get('misc_http_x')})")
+    if nvram.get("sshd_enable") == "1":
+        security_findings.append("Router SSH is exposed on WAN (sshd_enable=1; expected 2 for LAN-only)")
+
+    for line in parsed.get("vserver_lines") or []:
+        if "-j DNAT" not in line:
+            continue
+        m_port = re.search(r"--dport\s+(\S+)", line)
+        m_proto = re.search(r"-p\s+(\S+)", line)
+        m_dest = re.search(r"--to-destination\s+(\S+)", line)
+        dport = m_port.group(1) if m_port else "unknown"
+        proto = m_proto.group(1) if m_proto else "any"
+        dest = m_dest.group(1) if m_dest else "unknown"
+        if dport not in allowed and f"{dport}/{proto}" not in allowed:
+            security_findings.append(f"Unexpected router NAT port-forward: {dport}/{proto} -> {dest}")
+
+    for line in parsed.get("upnp_lines") or []:
+        if "-j DNAT" in line:
+            security_findings.append(f"Active router UPnP port-forward: {line.strip()}")
+
+    fw_update = None
+    model = nvram.get("productid") or "ASUS Router"
+    cur_ver = ".".join(p for p in [nvram.get("firmver"), nvram.get("buildno")] if p)
+    ext = (nvram.get("extendno") or "").split("-", 1)[0]
+    if ext:
+        cur_ver = f"{cur_ver}_{ext}"
+    avail_info = nvram.get("webs_state_info") or ""
+    if nvram.get("webs_state_flag") == "1" and avail_info:
+        fw_update = f"{model} firmware: installed {cur_ver} -> available {avail_info}"
+
+    return {
+        "security_findings": security_findings,
+        "firmware_update": fw_update,
+    }
+
+
+def render_prometheus(parsed: dict, ok: bool = True) -> str:
+    lines = [
+        "# HELP homelab_router_scrape_success Whether the latest ASUS router SSH telemetry scrape succeeded (1=ok, 0=fail).",
+        "# TYPE homelab_router_scrape_success gauge",
+        f"homelab_router_scrape_success {1 if ok else 0}",
+    ]
+    if not ok or not parsed:
+        return "\n".join(lines) + "\n"
+
+    if parsed.get("uptime") is not None:
+        lines.extend([
+            "# HELP homelab_router_uptime_seconds ASUS router uptime in seconds.",
+            "# TYPE homelab_router_uptime_seconds gauge",
+            f'homelab_router_uptime_seconds {parsed["uptime"]:.1f}',
+        ])
+    if parsed.get("loads") is not None:
+        l1, l5, l15 = parsed["loads"]
+        lines.extend([
+            "# HELP homelab_router_load1 ASUS router 1-minute load average.",
+            "# TYPE homelab_router_load1 gauge",
+            f"homelab_router_load1 {l1:.2f}",
+            "# HELP homelab_router_load5 ASUS router 5-minute load average.",
+            "# TYPE homelab_router_load5 gauge",
+            f"homelab_router_load5 {l5:.2f}",
+            "# HELP homelab_router_load15 ASUS router 15-minute load average.",
+            "# TYPE homelab_router_load15 gauge",
+            f"homelab_router_load15 {l15:.2f}",
+        ])
+    if parsed.get("mem_total") is not None:
+        lines.extend([
+            "# HELP homelab_router_memory_total_bytes Total RAM on ASUS router in bytes.",
+            "# TYPE homelab_router_memory_total_bytes gauge",
+            f'homelab_router_memory_total_bytes {parsed["mem_total"]}',
+        ])
+    if parsed.get("mem_avail") is not None:
+        lines.extend([
+            "# HELP homelab_router_memory_available_bytes Available RAM on ASUS router in bytes.",
+            "# TYPE homelab_router_memory_available_bytes gauge",
+            f'homelab_router_memory_available_bytes {parsed["mem_avail"]}',
+        ])
+    if parsed.get("cpu_temp") is not None:
+        lines.extend([
+            "# HELP homelab_router_cpu_temp_celsius ASUS router CPU thermal sensor temperature in Celsius.",
+            "# TYPE homelab_router_cpu_temp_celsius gauge",
+            f'homelab_router_cpu_temp_celsius {parsed["cpu_temp"]:.1f}',
+        ])
+    if parsed.get("wifi_temps"):
+        lines.extend([
+            "# HELP homelab_router_wifi_temp_celsius ASUS router Wi-Fi radio temperature in Celsius.",
+            "# TYPE homelab_router_wifi_temp_celsius gauge",
+        ])
+        for band, temp in sorted(parsed["wifi_temps"].items()):
+            lines.append(f'homelab_router_wifi_temp_celsius{{band="{_escape_label(band)}"}} {temp:.1f}')
+    if parsed.get("wifi_clients"):
+        lines.extend([
+            "# HELP homelab_router_wifi_clients Connected Wi-Fi clients per radio band.",
+            "# TYPE homelab_router_wifi_clients gauge",
+        ])
+        for band, count in sorted(parsed["wifi_clients"].items()):
+            lines.append(f'homelab_router_wifi_clients{{band="{_escape_label(band)}"}} {count}')
+
+    lines.extend([
+        "# HELP homelab_router_dhcp_leases_total Active DHCP leases on ASUS router.",
+        "# TYPE homelab_router_dhcp_leases_total gauge",
+        f'homelab_router_dhcp_leases_total {len(parsed.get("leases") or {})}',
+        "# HELP homelab_router_vpn_up Router VPN tunnel state (1=up, 0=down).",
+        "# TYPE homelab_router_vpn_up gauge",
+        f'homelab_router_vpn_up{{tunnel="openvpn_server1"}} {int(parsed.get("ovpn_up", 0))}',
+        f'homelab_router_vpn_up{{tunnel="wireguard_wgs1"}} {int(parsed.get("wg_up", 0))}',
+        "# HELP homelab_router_wireguard_peers_total Configured WireGuard peers on router.",
+        "# TYPE homelab_router_wireguard_peers_total gauge",
+        f'homelab_router_wireguard_peers_total {int(parsed.get("wg_peers_total", 0))}',
+        "# HELP homelab_router_wireguard_peers_active WireGuard peers with handshake in last 3 minutes.",
+        "# TYPE homelab_router_wireguard_peers_active gauge",
+        f'homelab_router_wireguard_peers_active {int(parsed.get("wg_peers_active", 0))}',
+        "# HELP homelab_router_aimesh_nodes_online Number of ASUS AiMesh access points currently online.",
+        "# TYPE homelab_router_aimesh_nodes_online gauge",
+        f'homelab_router_aimesh_nodes_online {len(parsed.get("aimesh_nodes") or [])}',
+    ])
+
+    aimesh_nodes = parsed.get("aimesh_nodes") or []
+    if aimesh_nodes:
+        lines.extend([
+            "# HELP homelab_router_aimesh_node_up Individual ASUS AiMesh access point online state (1=online).",
+            "# TYPE homelab_router_aimesh_node_up gauge",
+        ])
+        for node in sorted(aimesh_nodes, key=lambda n: n.get("ip", "")):
+            lbl = (
+                f'model="{_escape_label(node.get("model", ""))}",'
+                f'mac="{_escape_label(node.get("mac", ""))}",'
+                f'ip="{_escape_label(node.get("ip", ""))}"'
+            )
+            lines.append(f"homelab_router_aimesh_node_up{{{lbl}}} 1")
+
+    net_stats = parsed.get("net_stats") or {}
+    if net_stats:
+        wan_if = parsed.get("wan_if", "")
+        lines.extend([
+            "# HELP homelab_router_net_receive_bytes_total Router interface RX bytes.",
+            "# TYPE homelab_router_net_receive_bytes_total counter",
+            "# HELP homelab_router_net_transmit_bytes_total Router interface TX bytes.",
+            "# TYPE homelab_router_net_transmit_bytes_total counter",
+            "# HELP homelab_router_net_receive_drop_total Router interface RX dropped packets.",
+            "# TYPE homelab_router_net_receive_drop_total counter",
+            "# HELP homelab_router_net_transmit_drop_total Router interface TX dropped packets.",
+            "# TYPE homelab_router_net_transmit_drop_total counter",
+        ])
+        for iface, st in sorted(net_stats.items()):
+            role = "wan" if iface == wan_if else ("vpn" if iface.startswith(("tun", "wg")) else "lan")
+            lbl = f'interface="{_escape_label(iface)}",role="{role}"'
+            lines.append(f"homelab_router_net_receive_bytes_total{{{lbl}}} {st['rx_bytes']}")
+            lines.append(f"homelab_router_net_transmit_bytes_total{{{lbl}}} {st['tx_bytes']}")
+            lines.append(f"homelab_router_net_receive_drop_total{{{lbl}}} {st['rx_drop']}")
+            lines.append(f"homelab_router_net_transmit_drop_total{{{lbl}}} {st['tx_drop']}")
+
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    dry_run = "--dry-run" in sys.argv[1:]
+    audit_mode = "--audit" in sys.argv[1:]
+
+    if not CONFIG_PATH.is_file():
+        return 0
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    key_path = pathlib.Path(cfg.get("ssh_key_path", ""))
+    if not key_path.is_file():
+        if audit_mode:
+            print(json.dumps({"skipped": True, "security_findings": [], "firmware_update": None}))
+        elif dry_run:
+            print(f"Router SSH key not provisioned yet at {key_path}; skipping.")
+        return 0
+
+    try:
+        remote_cmd = "stats" if cfg.get("use_forced_command", True) else REMOTE_STATS_CMD
+        proc = subprocess.run(
+            build_ssh_cmd(cfg, remote_cmd),
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stderr.strip() or f"ssh exit {proc.returncode}")
+        parsed = parse_router_snapshot(proc.stdout, extra_ifaces=cfg.get("tracked_ifaces"))
+    except Exception as exc:
+        print(f"ERROR: router SSH telemetry failed: {exc}", file=sys.stderr)
+        if audit_mode:
+            print(json.dumps({"error": str(exc), "security_findings": [], "firmware_update": None}))
+            return 1
+        if not dry_run and TEXTFILE_PATH.parent.is_dir():
+            atomic_write(TEXTFILE_PATH, render_prometheus({}, ok=False), 0o644)
+        return 1
+
+    if audit_mode:
+        audit = evaluate_router_audit(parsed, cfg.get("allowed_vserver_ports"))
+        print(json.dumps(audit, indent=2))
+        return 0
+
+    prom = render_prometheus(parsed, ok=True)
+    if dry_run:
+        print(prom, end="")
+        return 0
+
+    if TEXTFILE_PATH.parent.is_dir():
+        atomic_write(TEXTFILE_PATH, prom, 0o644)
+    if cfg.get("enable_lan_watch_leases", True):
+        lease_payload = {
+            "updated_at": time.time(),
+            "leases": parsed.get("leases") or {},
+        }
+        atomic_write(LEASES_CACHE_PATH, json.dumps(lease_payload, indent=2) + "\n", 0o640)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

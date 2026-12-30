@@ -1,0 +1,32 @@
+---
+# Pull-based GitOps auto-deployment (systemd timer + isolated per-repo GPG verification).
+# Enable in homelab.yaml (homelab::autodeploy::enabled: true) and set your
+# repository URL(s) and allowed GPG fingerprints in your site config.
+#
+# Two-repo trust model:
+#   - Code repo (`puppet-homelab`) is verified in /etc/puppetlabs/puppet/gnupg
+#     using gpg_pubkey_file + allowed_gpg_fingerprints (upstream maintainer or your fork).
+#   - Private config repo (`puppet-homelab-config`) is verified in a separate keyring
+#     (/etc/puppetlabs/puppet/gnupg-config) using config_gpg_pubkey_file +
+#     config_allowed_gpg_fingerprints (falls back to allowed_gpg_fingerprints if unset).
+homelab::autodeploy::repo_dir: '/opt/puppet-homelab'
+homelab::autodeploy::repo_url: ~
+homelab::autodeploy::branch: 'main'
+homelab::autodeploy::config_repo_dir: '/opt/puppet-homelab-config'
+homelab::autodeploy::config_repo_url: ~
+homelab::autodeploy::config_repo_branch: 'main'
+homelab::autodeploy::interval: '5min'
+homelab::autodeploy::deploy_key_path: '/etc/puppetlabs/puppet/deploy_key'
+homelab::autodeploy::deploy_key_content: ~
+homelab::autodeploy::config_deploy_key_path: '/etc/puppetlabs/puppet/config_deploy_key'
+homelab::autodeploy::config_deploy_key_content: ~
+homelab::autodeploy::verify_signature: true
+homelab::autodeploy::trust_github_webflow: false
+homelab::autodeploy::pre_merge_validate: true
+homelab::autodeploy::gpg_pubkey_file: '/opt/puppet-homelab/keys/upstream-signers.asc'
+homelab::autodeploy::allowed_gpg_fingerprints:
+  - '6D938CA76A8ADD38E52ACCB32B1875BB958DB126' # Upstream maintainer release signing key (keys/upstream-signers.asc)
+homelab::autodeploy::config_verify_signature: ~
+homelab::autodeploy::config_trust_github_webflow: ~
+homelab::autodeploy::config_gpg_pubkey_file: ~
+homelab::autodeploy::config_allowed_gpg_fingerprints: ~

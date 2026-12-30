@@ -1,0 +1,14 @@
+<%- |
+  String[1] $report_bin,
+| -%>
+# Managed by Puppet (homelab::dns)
+[Unit]
+Description=Send periodic AdGuard Home blocked-DNS summary report via email
+After=network-online.target adguardhome.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $report_bin %>
+StandardOutput=journal
+StandardError=journal

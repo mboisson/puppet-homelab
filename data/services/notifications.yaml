@@ -1,0 +1,16 @@
+---
+# Shared notification channels (SMTP + optional Pushover) reused across
+# Alertmanager, Grafana, Homebox, Wallos, Nextcloud, Caddy ACME, update alerts,
+# LAN watch, DNS report, smartd, and SSH login alerts.
+# Set credentials in secrets.eyaml; unset values automatically fall back to
+# legacy homelab::update_alerts::* / homelab::alertmanager::pushover_* keys.
+homelab::notifications::smtp_host: ~
+homelab::notifications::smtp_port: 587
+homelab::notifications::smtp_use_ssl: false
+homelab::notifications::smtp_user: ~
+homelab::notifications::smtp_password: ~
+homelab::notifications::mail_from: ~
+homelab::notifications::mail_to: ~
+homelab::notifications::pushover_enabled: ~
+homelab::notifications::pushover_user_key: ~
+homelab::notifications::pushover_api_token: ~

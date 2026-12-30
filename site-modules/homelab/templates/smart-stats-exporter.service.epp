@@ -1,0 +1,19 @@
+<%- |
+  String[1] $exporter_bin,
+  String[1] $textfile_dir,
+| -%>
+# Managed by Puppet (homelab::monitoring)
+[Unit]
+Description=Export NVMe & SATA SMART health metrics to node_exporter textfile collector
+After=prometheus-node-exporter.service
+
+[Service]
+Type=oneshot
+ExecStart=<%= $exporter_bin %>
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=<%= $textfile_dir %>
+StandardOutput=journal
+StandardError=journal

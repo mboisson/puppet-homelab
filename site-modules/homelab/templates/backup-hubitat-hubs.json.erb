@@ -1,0 +1,17 @@
+<%-
+  require 'json'
+
+  cleaned = {}
+  (@enabled_hubitat_hubs || {}).each do |name, cfg|
+    entry = {
+      'enabled'         => true,
+      'url'             => cfg['url'],
+      'username'        => cfg['username'],
+      'password'        => cfg['password'],
+      'timeout_seconds' => cfg['timeout_seconds'],
+      'insecure_tls'    => cfg['insecure_tls'],
+    }.compact
+    cleaned[name] = entry
+  end
+-%>
+<%= JSON.pretty_generate(cleaned) %>

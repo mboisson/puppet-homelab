@@ -1,0 +1,30 @@
+<%- |
+  String[1] $watch_bin,
+  String[1] $state_dir,
+  String[1] $textfile_dir,
+| -%>
+# Managed by Puppet (homelab::lan_watch)
+[Unit]
+Description=Scan local LAN via ARP for newly joined devices
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $watch_bin %>
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=
+SupplementaryGroups=prometheus
+ReadWritePaths=<%= $state_dir %> -<%= $textfile_dir %>
+StandardOutput=journal
+StandardError=journal

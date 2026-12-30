@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Idempotently provision local Grafana users and roles via the Grafana HTTP API.
+
+Managed by Puppet (homelab::grafana).
+
+Reads credentials and desired users from /etc/grafana/homelab-users.json (0600)
+so passwords never appear in process arguments or Puppet logs. Never overwrites
+a user's password after initial creation.
+"""
+
+import base64
+import json
+import pathlib
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CONFIG_PATH = pathlib.Path("/etc/grafana/homelab-users.json")
+
+
+def api_request(base_url, auth_header, method, path, payload=None):
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Authorization": auth_header}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        f"{base_url}{path}", data=data, headers=headers, method=method
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            body = resp.read().decode("utf-8")
+            return resp.status, (json.loads(body) if body else {})
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8", "replace")
+        try:
+            parsed = json.loads(body)
+        except Exception:
+            parsed = {"message": body}
+        return err.code, parsed
+
+
+def wait_for_grafana(base_url, timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"{base_url}/api/health", timeout=2) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(1)
+    return False
+
+
+def main():
+    check_only = "--check" in sys.argv[1:]
+    cfg = json.loads(CONFIG_PATH.read_text())
+    base_url = f"http://127.0.0.1:{cfg['port']}"
+    admin_user = cfg.get("admin_user", "admin")
+    admin_pass = cfg.get("admin_password") or "admin"
+    users = cfg.get("users") or {}
+
+    if not users:
+        return 0
+
+    if not wait_for_grafana(base_url, timeout=5 if check_only else 30):
+        print("Grafana API is not reachable", file=sys.stderr)
+        return 1
+
+    token = base64.b64encode(f"{admin_user}:{admin_pass}".encode("utf-8")).decode("ascii")
+    auth_header = f"Basic {token}"
+
+    # Fetch org 1 users once to check roles cleanly.
+    status, org_users = api_request(base_url, auth_header, "GET", "/api/orgs/1/users")
+    if status != 200:
+        print(f"Failed to query Grafana org users (HTTP {status}): {org_users}", file=sys.stderr)
+        return 1
+    org_roles = {u.get("login"): u.get("role") for u in org_users}
+
+    for login, ucfg in users.items():
+        name = ucfg.get("name") or login
+        email = ucfg.get("email") or f"{login}@localhost"
+        role = ucfg.get("role") or "Viewer"
+        is_admin = bool(ucfg.get("is_grafana_admin", False))
+        password = ucfg.get("password")
+
+        q = urllib.parse.quote(login, safe="")
+        st, existing = api_request(
+            base_url, auth_header, "GET", f"/api/users/lookup?loginOrEmail={q}"
+        )
+
+        if st == 404:
+            if not password or str(password).startswith("REPLACE_"):
+                if not check_only:
+                    print(
+                        f"Skipping Grafana user '{login}': password not set in data/secrets.eyaml",
+                        file=sys.stderr,
+                    )
+                continue
+            if check_only:
+                return 1
+            st, created = api_request(
+                base_url,
+                auth_header,
+                "POST",
+                "/api/admin/users",
+                {
+                    "name": name,
+                    "email": email,
+                    "login": login,
+                    "password": password,
+                },
+            )
+            if st != 200:
+                print(f"Failed to create user '{login}' (HTTP {st}): {created}", file=sys.stderr)
+                return 1
+            user_id = created["id"]
+            current_is_admin = False
+            current_role = None
+        elif st == 200:
+            user_id = existing["id"]
+            current_is_admin = bool(existing.get("isGrafanaAdmin", False))
+            current_role = org_roles.get(login)
+        else:
+            print(f"Failed to look up user '{login}' (HTTP {st}): {existing}", file=sys.stderr)
+            return 1
+
+        if current_role != role:
+            if check_only:
+                return 1
+            if current_role is None:
+                st, res = api_request(
+                    base_url,
+                    auth_header,
+                    "POST",
+                    "/api/orgs/1/users",
+                    {"loginOrEmail": login, "role": role},
+                )
+                if st not in (200, 409):
+                    print(f"Failed to add '{login}' to org 1 (HTTP {st}): {res}", file=sys.stderr)
+                    return 1
+            st, res = api_request(
+                base_url,
+                auth_header,
+                "PATCH",
+                f"/api/orgs/1/users/{user_id}",
+                {"role": role},
+            )
+            if st != 200:
+                print(f"Failed to set org role for '{login}' (HTTP {st}): {res}", file=sys.stderr)
+                return 1
+
+        if current_is_admin != is_admin:
+            if check_only:
+                return 1
+            st, res = api_request(
+                base_url,
+                auth_header,
+                "PUT",
+                f"/api/admin/users/{user_id}/permissions",
+                {"isGrafanaAdmin": is_admin},
+            )
+            if st != 200:
+                print(
+                    f"Failed to set server admin permission for '{login}' (HTTP {st}): {res}",
+                    file=sys.stderr,
+                )
+                return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

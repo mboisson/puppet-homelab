@@ -1,0 +1,14 @@
+<%- require 'json' -%>
+<%= JSON.pretty_generate({
+  'port'             => @port,
+  'admin_user'       => @admin_user,
+  'admin_password'   => @admin_password,
+  'repo_name'        => @git_sync_repo_name,
+  'title'            => @git_sync_title,
+  'github_url'       => @git_sync_github_url,
+  'branch'           => @git_sync_branch,
+  'path'             => @git_sync_path,
+  'interval_seconds' => @git_sync_interval_seconds,
+  'workflows'        => @git_sync_workflows,
+  'github_token'     => @git_sync_github_token,
+}) %>

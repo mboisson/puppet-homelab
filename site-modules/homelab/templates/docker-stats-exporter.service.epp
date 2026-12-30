@@ -1,0 +1,20 @@
+<%- |
+  String[1] $exporter_bin,
+  String[1] $textfile_dir,
+| -%>
+# Managed by Puppet (homelab::monitoring)
+[Unit]
+Description=Export per-container Docker RAM & CPU metrics to node_exporter textfile collector
+After=docker.service prometheus-node-exporter.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=<%= $exporter_bin %>
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=<%= $textfile_dir %>
+StandardOutput=journal
+StandardError=journal

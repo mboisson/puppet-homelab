@@ -1,0 +1,18 @@
+<%
+  require 'json'
+  normalized_known = {}
+  (@known_devices || {}).each do |mac, label|
+    normalized_known[mac.to_s.strip.downcase] = label.to_s
+  end
+  normalized_ignore = (@ignore_macs || []).map { |m| m.to_s.strip.downcase }.uniq.sort
+  payload = {
+    'interface'              => @interface,
+    'ignore_randomized_macs' => @ignore_randomized_macs,
+    'email_baseline'         => @email_baseline,
+    'known_devices'          => normalized_known,
+    'ignore_macs'            => normalized_ignore,
+    'alertmanager_url'       => @alertmanager_url,
+    'router_leases_file'     => @router_leases_file,
+  }
+-%>
+<%= JSON.pretty_generate(payload) %>

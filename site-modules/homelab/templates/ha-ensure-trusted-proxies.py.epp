@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""Idempotently ensure Home Assistant's configuration.yaml trusts reverse proxies.
+
+Managed by Puppet (homelab::homeassistant).
+
+Preserves Home Assistant custom YAML tags (!include, !secret, !env_var) and
+comments by editing line-by-line rather than round-tripping through a YAML parser:
+  - If no top-level `http:` key exists, appends `http: !include http_homelab.yaml`.
+  - If `http: !include http_homelab.yaml` is already present, succeeds as a no-op.
+  - If an inline `http:` mapping already exists (e.g., migrated from an existing
+    box), ensures `use_x_forwarded_for: true` and all required `trusted_proxies`
+    entries are present without disturbing other keys.
+
+Usage:
+  ha-ensure-trusted-proxies [--check] [--server-port PORT] <config_dir> <proxy1> [proxy2 ...]
+"""
+
+import ipaddress
+import json
+import os
+import pathlib
+import re
+import sys
+import tempfile
+import time
+
+
+def wait_for_config(cfg_path, timeout=120):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if cfg_path.is_file():
+            return True
+        time.sleep(1)
+    return cfg_path.is_file()
+
+
+def ensure_http_config(text, proxies):
+    lines = text.splitlines(keepends=True)
+
+    # Find top-level `http:` line (column 0, not commented).
+    http_idx = None
+    for i, line in enumerate(lines):
+        if re.match(r"^http\s*:", line):
+            http_idx = i
+            break
+
+    if http_idx is None:
+        addition = "\n# Managed by Puppet (homelab::homeassistant)\nhttp: !include http_homelab.yaml\n"
+        if text and not text.endswith("\n"):
+            addition = "\n" + addition
+        return text + addition, True
+
+    http_line = lines[http_idx]
+    if "!include" in http_line and "http_homelab.yaml" in http_line:
+        return text, False
+
+    # If `http:` delegates to some other `!include`, do not corrupt it.
+    if "!include" in http_line:
+        print(
+            f"WARNING: configuration.yaml uses custom `{http_line.strip()}`; "
+            "verify trusted_proxies manually in that included file.",
+            file=sys.stderr,
+        )
+        return text, False
+
+    # Find the end of the top-level `http:` block.
+    end_idx = len(lines)
+    for i in range(http_idx + 1, len(lines)):
+        if re.match(r"^[^\s#]", lines[i]):
+            end_idx = i
+            break
+
+    block = lines[http_idx:end_idx]
+    changed = False
+
+    # Normalize empty inline `http: {}` into an expandable mapping block.
+    if re.match(r"^http\s*:\s*\{\s*\}\s*(#.*)?$", block[0]):
+        block[0] = "http:\n"
+        changed = True
+
+    if block and not block[-1].endswith("\n"):
+        block[-1] = block[-1] + "\n"
+
+    # Determine child indentation (default 2 spaces).
+    child_indent = "  "
+    for line in block[1:]:
+        m = re.match(r"^(\s+)[^\s#]", line)
+        if m:
+            child_indent = m.group(1)
+            break
+
+    # 1. Ensure `use_x_forwarded_for: true` is present in the `http:` block.
+    has_xff = False
+    for i, line in enumerate(block[1:], start=1):
+        m = re.match(r"^(\s+)use_x_forwarded_for\s*:\s*(\S+)", line)
+        if m:
+            has_xff = True
+            if m.group(2).lower() != "true":
+                block[i] = f"{m.group(1)}use_x_forwarded_for: true\n"
+                changed = True
+            break
+    if not has_xff:
+        block.insert(1, f"{child_indent}use_x_forwarded_for: true\n")
+        changed = True
+
+    # 2. Ensure all required `trusted_proxies` entries are present.
+    tp_idx = None
+    tp_indent = child_indent
+    for i, line in enumerate(block[1:], start=1):
+        m = re.match(r"^(\s+)trusted_proxies\s*:(.*)$", line)
+        if m:
+            tp_idx = i
+            tp_indent = m.group(1)
+            inline_val = m.group(2).split("#", 1)[0].strip()
+            if inline_val:
+                # Convert valid flow list (`[a, b]`) or single scalar into a block list.
+                if inline_val.startswith("[") and inline_val.endswith("]"):
+                    inner = inline_val[1:-1].strip()
+                    inline_items = [
+                        x.strip().strip("'\"")
+                        for x in inner.split(",")
+                        if x.strip().strip("'\"")
+                    ]
+                else:
+                    inline_items = [inline_val.strip("'\"")]
+                block[i] = f"{tp_indent}trusted_proxies:\n"
+                for idx_off, val in enumerate(inline_items, start=1):
+                    block.insert(i + idx_off, f"{tp_indent}  - {val}\n")
+                changed = True
+            break
+
+    if tp_idx is None:
+        block.append(f"{child_indent}trusted_proxies:\n")
+        for p in proxies:
+            block.append(f"{child_indent}  - {p}\n")
+        changed = True
+    else:
+        # Collect existing list items under `trusted_proxies:`.
+        tp_end = len(block)
+        item_indent = tp_indent + "  "
+        existing = set()
+        for i in range(tp_idx + 1, len(block)):
+            line = block[i]
+            if re.match(r"^\s*(#.*)?$", line):
+                continue
+            m_item = re.match(r"^(\s*)-\s+['\"]?([^'\"\s#]+)['\"]?", line)
+            if m_item and len(m_item.group(1)) >= len(tp_indent):
+                item_indent = m_item.group(1)
+                existing.add(m_item.group(2))
+                continue
+            # Reached next sibling key inside `http:`.
+            tp_end = i
+            break
+
+        missing = [p for p in proxies if p not in existing]
+        if missing:
+            insert_lines = [f"{item_indent}- {p}\n" for p in missing]
+            block[tp_end:tp_end] = insert_lines
+            changed = True
+
+    new_lines = lines[:http_idx] + block + lines[end_idx:]
+    return "".join(new_lines), changed
+
+
+def remove_migrated_http_yaml(text):
+    """Remove top-level `http:` YAML block once HA 2026.x migrated it to .storage/http.
+
+    Avoids the HA 2026.x repair warning ('HTTP YAML configuration is ignored
+    after migration; stops working in 2027.2.0').
+    """
+    lines = text.splitlines(keepends=True)
+    http_idx = None
+    for i, line in enumerate(lines):
+        if re.match(r"^http\s*:", line):
+            http_idx = i
+            break
+    if http_idx is None:
+        return text, False
+
+    rest = lines[http_idx].split(":", 1)[1].split("#", 1)[0].strip()
+    if rest:
+        # Single-line value such as `http: !include http_homelab.yaml` or `http: {}`.
+        end_idx = http_idx + 1
+    else:
+        end_idx = http_idx + 1
+        last_indented = http_idx + 1
+        for i in range(http_idx + 1, len(lines)):
+            line = lines[i]
+            if re.match(r"^\s*$", line):
+                continue
+            if re.match(r"^\s+", line):
+                last_indented = i + 1
+                continue
+            break
+        end_idx = last_indented
+
+    start_idx = http_idx
+    if start_idx > 0 and lines[start_idx - 1].strip() == "# Managed by Puppet (homelab::homeassistant)":
+        start_idx -= 1
+        if start_idx > 0 and lines[start_idx - 1].strip() == "":
+            start_idx -= 1
+
+    new_lines = lines[:start_idx] + lines[end_idx:]
+    return "".join(new_lines), True
+
+
+def ensure_http_storage(store_doc, proxies, server_port=None):
+    """Reconcile Home Assistant 2026.x .storage/http stable config if present."""
+    if not isinstance(store_doc, dict):
+        return store_doc, False
+    data = store_doc.get("data")
+    if not isinstance(data, dict):
+        return store_doc, False
+    stable = data.get("stable")
+    if not isinstance(stable, dict):
+        return store_doc, False
+
+    changed = False
+    if server_port is not None and stable.get("server_port") != server_port:
+        stable["server_port"] = server_port
+        changed = True
+    if stable.get("use_x_forwarded_for") is not True:
+        stable["use_x_forwarded_for"] = True
+        changed = True
+
+    existing = stable.get("trusted_proxies")
+    if not isinstance(existing, list):
+        existing = []
+    normalized_existing = set()
+    for item in existing:
+        try:
+            normalized_existing.add(str(ipaddress.ip_network(str(item), strict=False)))
+        except ValueError:
+            normalized_existing.add(str(item))
+
+    new_list = list(existing)
+    proxies_changed = False
+    for p in proxies:
+        try:
+            norm = str(ipaddress.ip_network(str(p), strict=False))
+        except ValueError:
+            norm = str(p)
+        if norm not in normalized_existing:
+            new_list.append(norm)
+            normalized_existing.add(norm)
+            proxies_changed = True
+            changed = True
+
+    if proxies_changed:
+        stable["trusted_proxies"] = new_list
+    return store_doc, changed
+
+
+def main():
+    args = sys.argv[1:]
+    check_only = False
+    server_port = None
+    while args and args[0].startswith("--"):
+        opt = args.pop(0)
+        if opt == "--check":
+            check_only = True
+        elif opt == "--server-port":
+            if not args:
+                print("ERROR: --server-port requires a value", file=sys.stderr)
+                return 2
+            server_port = int(args.pop(0))
+        else:
+            print(f"ERROR: Unknown option: {opt}", file=sys.stderr)
+            return 2
+
+    if len(args) < 2:
+        print(
+            "Usage: ha-ensure-trusted-proxies [--check] [--server-port PORT] <config_dir> <proxy>...",
+            file=sys.stderr,
+        )
+        return 2
+
+    cfg_dir = pathlib.Path(args[0])
+    cfg_path = cfg_dir / "configuration.yaml"
+    store_path = cfg_dir / ".storage" / "http"
+    proxies = args[1:]
+
+    if not wait_for_config(cfg_path, timeout=0 if check_only else 120):
+        print(f"configuration.yaml not found at {cfg_path}", file=sys.stderr)
+        return 1
+
+    original = cfg_path.read_text(encoding="utf-8")
+
+    store_doc = None
+    store_changed = False
+    yaml_migrated = False
+    if store_path.is_file():
+        try:
+            store_doc = json.loads(store_path.read_text(encoding="utf-8"))
+            yaml_migrated = bool(
+                isinstance(store_doc, dict)
+                and isinstance(store_doc.get("data"), dict)
+                and store_doc["data"].get("yaml_migration_done") is True
+            )
+            store_doc, store_changed = ensure_http_storage(
+                store_doc, proxies, server_port=server_port
+            )
+        except Exception as exc:
+            print(f"WARNING: failed to parse {store_path}: {exc}", file=sys.stderr)
+
+    if yaml_migrated:
+        updated, yaml_changed = remove_migrated_http_yaml(original)
+    else:
+        updated, yaml_changed = ensure_http_config(original, proxies)
+
+    changed = yaml_changed or store_changed
+
+    if check_only:
+        return 1 if changed else 0
+
+    if yaml_changed:
+        cfg_path.write_text(updated, encoding="utf-8")
+        if yaml_migrated:
+            print(f"Removed migrated http: YAML block from {cfg_path}")
+        else:
+            print(f"Updated trusted_proxies in {cfg_path}")
+
+    if store_changed and store_doc is not None:
+        fd, tmp_name = tempfile.mkstemp(dir=str(store_path.parent), prefix=".http.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(store_doc, indent=2) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(tmp_name, 0o600)
+            os.replace(tmp_name, store_path)
+            print(f"Updated trusted_proxies in {store_path}")
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

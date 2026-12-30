@@ -1,0 +1,45 @@
+<%- |
+  String[1]             $image,
+  String[1]             $timezone,
+  Hash[String[1], Hash] $instances,
+| -%>
+# Managed by Puppet (homelab::homeassistant)
+services:
+<% $instances.each |$name, $cfg| { -%>
+  <%= $name %>:
+    image: <%= $image %>
+    container_name: <%= $cfg['container_name'] %>
+    restart: unless-stopped
+    pids_limit: 512
+    security_opt:
+      - no-new-privileges:true
+<% if $cfg['mount_dbus'] { -%>
+      - apparmor:docker-homelab-ha-dbus
+<% } -%>
+<% if $cfg['mount_dbus'] { -%>
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+<% } -%>
+<% if $cfg['devices'] { -%>
+    devices:
+<%   $cfg['devices'].each |$dev| { -%>
+      - <%= $dev %>
+<%   } -%>
+<% } -%>
+    environment:
+      - TZ=<%= $timezone %>
+    volumes:
+      - <%= $cfg['config_dir'] %>:/config
+      - /etc/localtime:/etc/localtime:ro
+<% if $cfg['mount_dbus'] { -%>
+      - /run/dbus:/run/dbus:ro
+<% } -%>
+<% if $cfg['network_mode'] == 'host' { -%>
+    network_mode: host
+<% } else { -%>
+<% $bind_addr = $cfg['bind_addr'] ? { undef => '0.0.0.0', default => $cfg['bind_addr'] } -%>
+    ports:
+      - "<%= $bind_addr %>:<%= $cfg['port'] %>:8123"
+<% } -%>
+<% } -%>

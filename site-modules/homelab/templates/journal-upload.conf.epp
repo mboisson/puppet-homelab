@@ -1,0 +1,6 @@
+<%- |
+  String[1] $ingest_url,
+| -%>
+# Managed by Puppet (homelab::victorialogs)
+[Upload]
+URL=<%= $ingest_url %>

@@ -1,0 +1,97 @@
+---
+# ===========================================================================
+# Example Site Configuration
+# ===========================================================================
+# Copy this directory to your private config repo (/opt/puppet-homelab-config/data/)
+# or to data/site/ for a single-repo private fork, then customize it.
+#
+# Defaults for all keys live in the public data/homelab.yaml and
+# data/services/*.yaml files; you only need to set values you want to change.
+
+# ---------------------------------------------------------------------------
+# Core Host Identity & Admin Users
+# ---------------------------------------------------------------------------
+# Public domain used for remote URLs (Cloudflare Tunnel) and optional LAN wildcard TLS.
+homelab::domain: 'example.com'
+
+# Local DNS zone served by AdGuard Home + Caddy (e.g., https://grafana.lan.example.com).
+# Use 'home.arpa' if you do not own a public domain (with local_tls_enabled: false).
+homelab::local_domain: "lan.%{lookup('homelab::domain')}"
+
+# System timezone (IANA format, e.g., 'America/Toronto', 'Europe/Paris', 'UTC').
+homelab::timezone: 'UTC'
+
+# Linux admin user(s) created before SSH hardening disables password auth.
+# At least one user with an ssh_authorized_keys entry is required so you don't lock yourself out.
+homelab::admin_users:
+  admin:
+    shell: '/bin/bash'
+    groups:
+      - 'sudo'
+      - 'docker'
+    sudo_nopasswd: true
+    ssh_authorized_keys:
+      - 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExamplePlaceholderKeyReplaceWithYours admin@workstation'
+
+# ---------------------------------------------------------------------------
+# Core Feature Toggles (enabled by default in data/homelab.yaml)
+# ---------------------------------------------------------------------------
+# Uncomment and set to false to disable any core component you do not need:
+# homelab::hardening::enabled: true      # SSH hardening, UFW firewall, fail2ban, unattended-upgrades
+# homelab::monitoring::enabled: true     # node_exporter, blackbox_exporter, SMART/Docker stats, ISP speedtest
+# homelab::alertmanager::enabled: true   # Prometheus Alertmanager (unified alert routing, silences & Web UI)
+# homelab::grafana::enabled: true        # Grafana OSS dashboards, alerting rules & optional Git Sync
+# homelab::portal::enabled: true         # Static LAN startpage with live VictoriaMetrics & Alertmanager tiles
+# homelab::caddy::local_access: true     # Caddy reverse proxy for LAN hostnames (*.<local_domain>)
+# homelab::dns::enabled: true            # AdGuard Home (:53, ad-blocking + split-DNS) -> Unbound (:5335, DNSSEC)
+# homelab::update_alerts::enabled: true  # Daily apt/Docker/firmware/cert expiry & health checks
+# homelab::backup::enabled: true         # Nightly encrypted Restic backups (local + S3/R2 off-site targets)
+
+# ---------------------------------------------------------------------------
+# Optional & Hardware-Specific Feature Toggles (disabled by default)
+# ---------------------------------------------------------------------------
+# Expose selected services publicly over Cloudflare Tunnel (off by default for LAN-only operation).
+homelab::remote_access: false
+
+# Pull signed Git commits on a systemd timer and auto-apply Puppet changes (supports 2-repo code+config).
+homelab::autodeploy::enabled: true
+
+# Manage BlueZ, USB Bluetooth dongle firmware/power rules, and disable flaky onboard BT adapters.
+homelab::enable_bluetooth: true
+
+# Terminate valid Let's Encrypt wildcard TLS (*.<local_domain>) on LAN via acme.sh + Cloudflare DNS-01.
+# Requires homelab::caddy::cloudflare_api_token in secrets.eyaml; set false for plain HTTP LAN.
+homelab::caddy::local_tls_enabled: true
+
+# Periodic ARP scan of the LAN that alerts via Alertmanager when unknown MAC addresses appear.
+homelab::lan_watch::enabled: true
+
+# Scrape ASUSWRT-Merlin router telemetry (CPU temp, WAN/VPN throughput, AiMesh nodes) over SSH.
+homelab::router::enabled: true
+
+# Centralized log storage (VictoriaLogs) + journald, Docker container, syslog, and Hubitat log shippers.
+homelab::victorialogs::enabled: true
+
+# Scrypted Docker container for HomeKit Secure Video (HKSV) camera bridging.
+homelab::scrypted::enabled: true
+
+# Homebox Docker container for household inventory, receipts, and warranty tracking.
+homelab::homebox::enabled: true
+
+# Wallos Docker container for tracking recurring household subscriptions.
+homelab::wallos::enabled: true
+
+# OpenSpeedTest Docker container for local LAN/Wi-Fi throughput testing from a browser.
+homelab::lan_speedtest::enabled: true
+
+# Nextcloud (+ PostgreSQL + Redis) Docker stack for self-hosted files, CalDAV, and CardDAV.
+homelab::nextcloud::enabled: true
+
+# Hubitat Elevation Prometheus metrics exporter(s) (hubitat2prom) scraped by VictoriaMetrics.
+homelab::hubitat2prom::enabled: true
+
+# Nightly Git export of Hubitat Elevation apps/drivers/rules for versioned configuration history.
+homelab::hubitat_export::enabled: true
+
+# Apple Health Auto Export HTTP ingester writing HealthKit metrics into VictoriaMetrics.
+homelab::healthkit::enabled: true

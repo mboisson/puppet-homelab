@@ -1,0 +1,15 @@
+<%- |
+  String[1] $interval,
+| -%>
+# Managed by Puppet (homelab::monitoring)
+[Unit]
+Description=Periodic external dead-man's-switch heartbeat timer
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=<%= $interval %>
+RandomizedDelaySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+# Managed by Puppet (homelab::monitoring)
+[Service]
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# CAP_NET_RAW only, required for ICMP ping probes
+CapabilityBoundingSet=
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=
+AmbientCapabilities=CAP_NET_RAW

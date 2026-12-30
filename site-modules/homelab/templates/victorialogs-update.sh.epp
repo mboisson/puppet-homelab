@@ -1,0 +1,66 @@
+<%- |
+  String[1] $arch,
+  String[1] $active_bin,
+| -%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Managed by Puppet (homelab::victorialogs)
+# Checks GitHub Releases for the latest v1.x VictoriaLogs release (or a pinned
+# tag passed as $1), verifies its SHA-256 checksum, updates the symlink
+# atomically, restarts victorialogs, and keeps the previous binary for rollback.
+
+ARCH="<%= $arch %>"
+ACTIVE_BIN="<%= $active_bin %>"
+TARGET_VERSION="${1:-latest}"
+NO_RESTART="false"
+if [[ "${2:-}" == "--no-restart" ]]; then
+  NO_RESTART="true"
+fi
+
+if [[ "${TARGET_VERSION}" == "latest" ]]; then
+  TARGET_VERSION="$(curl -fsSL https://api.github.com/repos/VictoriaMetrics/VictoriaLogs/releases/latest | jq -r '.tag_name')"
+  if [[ ! "${TARGET_VERSION}" =~ ^v1\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: Unexpected latest VictoriaLogs tag: ${TARGET_VERSION}" >&2
+    exit 1
+  fi
+fi
+
+VERSIONED_BIN="/usr/local/bin/victoria-logs-prod-${TARGET_VERSION}"
+CURRENT_TARGET="$(readlink -f "${ACTIVE_BIN}" 2>/dev/null || true)"
+
+if [[ "${CURRENT_TARGET}" == "${VERSIONED_BIN}" && -x "${VERSIONED_BIN}" ]]; then
+  exit 0
+fi
+
+if [[ ! -x "${VERSIONED_BIN}" ]]; then
+  TARBALL="victoria-logs-linux-${ARCH}-${TARGET_VERSION}.tar.gz"
+  CHECKSUMS="victoria-logs-linux-${ARCH}-${TARGET_VERSION}_checksums.txt"
+  RELEASE_BASE="https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/${TARGET_VERSION}"
+
+  TMP_DIR="$(mktemp -d)"
+  trap 'rm -rf "${TMP_DIR}"' EXIT
+
+  echo "Downloading VictoriaLogs ${TARGET_VERSION} (${ARCH})..."
+  curl -fsSL "${RELEASE_BASE}/${TARBALL}" -o "${TMP_DIR}/${TARBALL}"
+  curl -fsSL "${RELEASE_BASE}/${CHECKSUMS}" -o "${TMP_DIR}/${CHECKSUMS}"
+  (cd "${TMP_DIR}" && grep -E "[[:space:]]\*?${TARBALL}$" "${TMP_DIR}/${CHECKSUMS}" | sha256sum -c -)
+  tar -xzf "${TMP_DIR}/${TARBALL}" -C "${TMP_DIR}" victoria-logs-prod
+  install -m 0755 -o root -g root "${TMP_DIR}/victoria-logs-prod" "${VERSIONED_BIN}"
+fi
+
+ln -sfn "${VERSIONED_BIN}" "${ACTIVE_BIN}"
+echo "VictoriaLogs updated to ${TARGET_VERSION}."
+
+if [[ "${NO_RESTART}" != "true" ]] && systemctl is-active --quiet victorialogs; then
+  systemctl restart victorialogs
+fi
+
+# Keep the active binary plus the 1 most recent previous binary for rollback.
+# shellcheck disable=SC2012
+mapfile -t OLD_BINS < <(ls -1t /usr/local/bin/victoria-logs-prod-v* 2>/dev/null | tail -n +3 || true)
+for old in "${OLD_BINS[@]}"; do
+  if [[ "${old}" != "${VERSIONED_BIN}" ]]; then
+    rm -f "${old}"
+  fi
+done

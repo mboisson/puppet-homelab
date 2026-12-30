@@ -1,0 +1,188 @@
+<%- | String[1] $textfile_path | -%>
+#!/usr/bin/env python3
+"""Export NVMe & SATA SMART health metrics to node_exporter textfile collector.
+
+Managed by Puppet (homelab::monitoring).
+Runs periodically via homelab-smart-stats.timer (0 MB idle RAM between runs)
+and writes atomic Prometheus metrics for VictoriaMetrics & Grafana alerting.
+"""
+
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+TEXTFILE_PATH = pathlib.Path("<%= $textfile_path %>")
+
+ATA_WATCH_ATTRS = (
+    "Reallocated_Sector_Ct",
+    "Reallocated_Event_Count",
+    "Current_Pending_Sector",
+    "Offline_Uncorrectable",
+    "Reported_Uncorrect",
+    "UDMA_CRC_Error_Count",
+)
+
+
+def _escape_label(val: str) -> str:
+    return str(val).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "")
+
+
+def extract_device_metrics(device_name: str, data: dict) -> dict:
+    """Extract normalized SMART health metrics from smartctl -H -A -j output."""
+    metrics = {"device": device_name}
+
+    smart_status = data.get("smart_status") or {}
+    if "passed" in smart_status:
+        metrics["smart_passed"] = 1 if smart_status["passed"] else 0
+
+    temp = (data.get("temperature") or {}).get("current")
+    nvme = data.get("nvme_smart_health_information_log") or {}
+    if temp is None and isinstance(nvme.get("temperature"), (int, float)):
+        temp = nvme["temperature"]
+    if isinstance(temp, (int, float)):
+        metrics["temperature_celsius"] = float(temp)
+
+    poh = (data.get("power_on_time") or {}).get("hours")
+    if poh is None and isinstance(nvme.get("power_on_hours"), (int, float)):
+        poh = nvme["power_on_hours"]
+    if isinstance(poh, (int, float)):
+        metrics["power_on_hours"] = float(poh)
+
+    if nvme:
+        if isinstance(nvme.get("percentage_used"), (int, float)):
+            metrics["nvme_percentage_used"] = float(nvme["percentage_used"])
+        if isinstance(nvme.get("available_spare"), (int, float)):
+            metrics["nvme_available_spare_percent"] = float(nvme["available_spare"])
+        if isinstance(nvme.get("media_errors"), (int, float)):
+            metrics["nvme_media_errors_total"] = float(nvme["media_errors"])
+        if isinstance(nvme.get("critical_warning"), (int, float)):
+            metrics["nvme_critical_warning"] = float(nvme["critical_warning"])
+
+    ata_attrs = {}
+    for attr in (data.get("ata_smart_attributes") or {}).get("table") or []:
+        name = attr.get("name", "")
+        raw_val = (attr.get("raw") or {}).get("value")
+        if name in ATA_WATCH_ATTRS and isinstance(raw_val, (int, float)):
+            ata_attrs[name] = float(raw_val)
+    if ata_attrs:
+        metrics["ata_attrs"] = ata_attrs
+
+    return metrics
+
+
+def render_prometheus(devices: list) -> str:
+    """Render normalized device metrics into Prometheus textfile exposition format."""
+    lines = [
+        "# HELP homelab_disk_smart_passed Overall SMART health self-assessment (1=passed, 0=failed).",
+        "# TYPE homelab_disk_smart_passed gauge",
+        "# HELP homelab_disk_temperature_celsius Current drive temperature in Celsius.",
+        "# TYPE homelab_disk_temperature_celsius gauge",
+        "# HELP homelab_disk_power_on_hours Cumulative drive power-on hours.",
+        "# TYPE homelab_disk_power_on_hours gauge",
+        "# HELP homelab_nvme_percentage_used NVMe estimated percentage of rated endurance used (0-100+).",
+        "# TYPE homelab_nvme_percentage_used gauge",
+        "# HELP homelab_nvme_available_spare_percent NVMe remaining spare capacity percentage.",
+        "# TYPE homelab_nvme_available_spare_percent gauge",
+        "# HELP homelab_nvme_media_errors_total NVMe unrecovered media and data integrity errors.",
+        "# TYPE homelab_nvme_media_errors_total gauge",
+        "# HELP homelab_nvme_critical_warning NVMe SMART critical warning bitmask (0=healthy).",
+        "# TYPE homelab_nvme_critical_warning gauge",
+        "# HELP homelab_ata_unhealthy_sectors_total Raw count of watched ATA error attributes.",
+        "# TYPE homelab_ata_unhealthy_sectors_total gauge",
+    ]
+
+    for dev in sorted(devices, key=lambda d: d.get("device", "")):
+        lbl = _escape_label(dev.get("device", "unknown"))
+        if "smart_passed" in dev:
+            lines.append(f'homelab_disk_smart_passed{{device="{lbl}"}} {int(dev["smart_passed"])}')
+        if "temperature_celsius" in dev:
+            lines.append(f'homelab_disk_temperature_celsius{{device="{lbl}"}} {dev["temperature_celsius"]:.1f}')
+        if "power_on_hours" in dev:
+            lines.append(f'homelab_disk_power_on_hours{{device="{lbl}"}} {dev["power_on_hours"]:.0f}')
+        if "nvme_percentage_used" in dev:
+            lines.append(f'homelab_nvme_percentage_used{{device="{lbl}"}} {dev["nvme_percentage_used"]:.1f}')
+        if "nvme_available_spare_percent" in dev:
+            lines.append(f'homelab_nvme_available_spare_percent{{device="{lbl}"}} {dev["nvme_available_spare_percent"]:.1f}')
+        if "nvme_media_errors_total" in dev:
+            lines.append(f'homelab_nvme_media_errors_total{{device="{lbl}"}} {dev["nvme_media_errors_total"]:.0f}')
+        if "nvme_critical_warning" in dev:
+            lines.append(f'homelab_nvme_critical_warning{{device="{lbl}"}} {dev["nvme_critical_warning"]:.0f}')
+        for attr_name, val in sorted((dev.get("ata_attrs") or {}).items()):
+            safe_attr = _escape_label(attr_name)
+            lines.append(f'homelab_ata_unhealthy_sectors_total{{device="{lbl}",attribute="{safe_attr}"}} {val:.0f}')
+
+    return "\n".join(lines) + "\n"
+
+
+def collect_smart_devices() -> list:
+    smartctl = shutil.which("smartctl") or "/usr/sbin/smartctl"
+    if not pathlib.Path(smartctl).exists():
+        return []
+
+    try:
+        scan_proc = subprocess.run(
+            [smartctl, "--scan-open", "-j"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        scan_data = json.loads(scan_proc.stdout or "{}")
+    except Exception:
+        return []
+
+    results = []
+    for dev in scan_data.get("devices") or []:
+        name = dev.get("name")
+        if not name:
+            continue
+        dev_type = dev.get("type") or ""
+        cmd = [smartctl, "-H", "-A", "-j"]
+        if dev_type:
+            cmd.extend(["-d", dev_type])
+        # Avoid spinning up standby SATA/ATA disks; NVMe has no spindle.
+        if "nvme" not in dev_type.lower() and "/nvme" not in name.lower():
+            cmd.extend(["-n", "standby"])
+        cmd.append(name)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            if not proc.stdout.strip():
+                continue
+            data = json.loads(proc.stdout)
+        except Exception:
+            continue
+        # Skip standby devices that returned no health payload
+        if not (data.get("smart_status") or data.get("nvme_smart_health_information_log") or data.get("ata_smart_attributes")):
+            continue
+        results.append(extract_device_metrics(name, data))
+    return results
+
+
+def write_atomic(path: pathlib.Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".smart_stats.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def main() -> int:
+    devices = collect_smart_devices()
+    write_atomic(TEXTFILE_PATH, render_prometheus(devices))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

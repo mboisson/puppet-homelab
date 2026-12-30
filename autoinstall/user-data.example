@@ -1,0 +1,117 @@
+#cloud-config
+# ===========================================================================
+# Hands-Free Ubuntu 26.04 LTS (also 24.04 LTS) Subiquity Autoinstall Seed
+# ===========================================================================
+# Pairs with autoinstall/meta-data via HTTP (scripts/pxe-autoinstall-server.sh)
+# or a FAT32 CIDATA USB partition. See docs/INSTALL.md for full boot steps.
+#
+# Copy to autoinstall/user-data (gitignored) and EDIT BEFORE FIRST BOOT:
+#   1. timezone              — your IANA timezone (e.g., America/Toronto)
+#   2. user-data.hostname    — target hostname
+#   3. user-data.users[0]    — username, gecos, and your REAL SSH public key
+#   4. network (optional)    — uncomment the static IP block if not using DHCP
+#   5. keyboard.layout       — change if you don't use a US layout
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  timezone: UTC
+  keyboard:
+    layout: us
+  source:
+    id: ubuntu-server-minimal
+  updates: security
+  refresh-installer:
+    update: false
+
+  # WARNING: `name: direct` AUTOMATICALLY ERASES THE ENTIRE PRIMARY DISK with no
+  # confirmation prompt and creates a single ext4 root partition (no LVM overhead).
+  storage:
+    layout:
+      name: direct
+
+  # Default: DHCP on any wired Ethernet NIC matching predictable `en*` names
+  # (Wi-Fi interfaces `wl*` are intentionally excluded). To assign a static LAN
+  # IP at install time, comment out `dhcp4: true` and uncomment the block below.
+  network:
+    version: 2
+    ethernets:
+      eth-all:
+        match:
+          name: "en*"
+        dhcp4: true
+        dhcp-identifier: mac
+        optional: true
+        # dhcp4: false
+        # addresses:
+        #   - 192.168.1.10/24
+        # routes:
+        #   - to: default
+        #     via: 192.168.1.1
+        # nameservers:
+        #   addresses:
+        #     - 1.1.1.1
+        #     - 9.9.9.9
+
+  ssh:
+    install-server: true
+    allow-pw: false
+
+  # Cloud-init user provisioning: key-only SSH, passwordless sudo, locked password.
+  user-data:
+    hostname: homelab
+    preserve_hostname: false
+    disable_root: true
+    users:
+      - name: admin
+        gecos: Homelab Admin
+        groups: [adm, sudo]
+        shell: /bin/bash
+        sudo: ALL=(ALL) NOPASSWD:ALL
+        lock_passwd: true
+        ssh_authorized_keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExamplePlaceholderKeyReplaceWithYours admin@workstation
+
+  packages:
+    - ca-certificates
+    - curl
+    - git
+    - openssh-server
+
+  # Runs inside the newly installed OS before first reboot:
+  #   1. Copies the installer's live resolv.conf into /target temporarily (systemd-resolved
+  #      is not active in the chroot yet) and restores the original symlink on exit.
+  #   2. Pre-generates /etc/puppetlabs/puppet/deploy_key so you can register its .pub key
+  #      as a read-only GitHub deploy key immediately on first SSH login.
+  #   3. Installs OpenVox 8 (openvox-agent) + hiera-eyaml and disables the background
+  #      `puppet` agent daemon (this repo runs masterless via `puppet apply`).
+  late-commands:
+    - |
+      bash -euxc '
+        ORIG_LINK="$(readlink /target/etc/resolv.conf || true)"
+        cleanup_resolv() {
+          if [ -n "${ORIG_LINK}" ]; then
+            ln -sfn "${ORIG_LINK}" /target/etc/resolv.conf
+          fi
+        }
+        trap cleanup_resolv EXIT
+        if [ -f /run/systemd/resolve/resolv.conf ]; then
+          rm -f /target/etc/resolv.conf
+          cp /run/systemd/resolve/resolv.conf /target/etc/resolv.conf
+        fi
+        curtin in-target --target=/target -- bash -euxc '\''
+          install -d -m 0755 /etc/puppetlabs/puppet
+          install -d -m 0700 /etc/puppetlabs/puppet/eyaml
+          if [ ! -f /etc/puppetlabs/puppet/deploy_key ]; then
+            ssh-keygen -t ed25519 -N "" -f /etc/puppetlabs/puppet/deploy_key -C "puppet-homelab-ro@homelab"
+            chmod 0600 /etc/puppetlabs/puppet/deploy_key
+          fi
+          source /etc/os-release
+          curl -fsSL "https://apt.voxpupuli.org/openvox8-release-ubuntu${VERSION_ID}.deb" -o /tmp/openvox8.deb
+          dpkg -i /tmp/openvox8.deb
+          rm -f /tmp/openvox8.deb
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y openvox-agent
+          systemctl disable puppet || true
+          /opt/puppetlabs/puppet/bin/gem install --no-document hiera-eyaml
+        '\''
+      '

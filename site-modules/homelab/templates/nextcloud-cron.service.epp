@@ -1,0 +1,17 @@
+<%- |
+  String[1] $container_name,
+| -%>
+# Managed by Puppet (homelab::nextcloud)
+[Unit]
+Description=Run Nextcloud background cron jobs
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec -u www-data <%= $container_name %> php -f /var/www/html/cron.php
+TimeoutStartSec=4min
+Nice=10
+IOSchedulingClass=idle
+StandardOutput=journal
+StandardError=journal

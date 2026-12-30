@@ -1,0 +1,199 @@
+<%- |
+  String[1]       $textfile_path,
+  Integer[5, 200] $download_mb,
+  Integer[2, 100] $upload_mb,
+  Integer[3, 30]  $latency_probes,
+| -%>
+#!/usr/bin/env python3
+"""Measure ISP download/upload throughput, latency, and jitter via Cloudflare Speedtest.
+
+Managed by Puppet (homelab::monitoring).
+
+Uses curl against Cloudflare's official speed.cloudflare.com endpoints (zero
+third-party binaries or proprietary licenses) and writes Prometheus textfile
+metrics to /var/lib/prometheus/node-exporter/isp_speedtest.prom for scraping
+by VictoriaMetrics via node_exporter.
+
+Usage:
+  homelab-speedtest            # measure and write Prometheus textfile metrics
+  homelab-speedtest --dry-run  # print metrics to stdout without writing file
+"""
+
+import os
+import pathlib
+import statistics
+import subprocess
+import sys
+import time
+
+TEXTFILE_PATH = pathlib.Path("<%= $textfile_path %>")
+DOWNLOAD_BYTES = <%= $download_mb %> * 1_000_000
+UPLOAD_BYTES = <%= $upload_mb %> * 1_000_000
+LATENCY_PROBES = <%= $latency_probes %>
+DOWN_URL = "https://speed.cloudflare.com/__down"
+UP_URL = "https://speed.cloudflare.com/__up"
+
+
+def measure_latency_ms(count):
+    # Warm up DNS/TLS once, then measure connect+TTFB latency across probes.
+    subprocess.run(
+        [
+            "/usr/bin/curl",
+            "-fsS",
+            "-o", "/dev/null",
+            "--max-time", "10",
+            f"{DOWN_URL}?bytes=0",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    samples = []
+    for _ in range(count):
+        proc = subprocess.run(
+            [
+                "/usr/bin/curl",
+                "-fsS",
+                "-o", "/dev/null",
+                "--max-time", "10",
+                "-w", "%{time_starttransfer} %{time_pretransfer}",
+                f"{DOWN_URL}?bytes=0",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        parts = proc.stdout.strip().split()
+        ttfb = float(parts[0])
+        pre = float(parts[1])
+        rtt_ms = max((ttfb - pre) * 1000.0, 0.0)
+        samples.append(rtt_ms)
+    median_ms = statistics.median(samples)
+    if len(samples) >= 2:
+        diffs = [abs(samples[i] - samples[i - 1]) for i in range(1, len(samples))]
+        jitter_ms = sum(diffs) / len(diffs)
+    else:
+        jitter_ms = 0.0
+    return median_ms, jitter_ms
+
+
+def measure_download_bps(num_bytes):
+    proc = subprocess.run(
+        [
+            "/usr/bin/curl",
+            "-fsS",
+            "-o", "/dev/null",
+            "--max-time", "60",
+            "-w", "%{size_download} %{time_total} %{time_starttransfer}",
+            f"{DOWN_URL}?bytes={num_bytes}",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    size_b, t_total, t_start = [float(x) for x in proc.stdout.strip().split()]
+    transfer_sec = max(t_total - t_start, 1e-6)
+    return (size_b / transfer_sec) * 8.0
+
+
+def measure_upload_bps(num_bytes):
+    # Stream zero bytes directly into curl stdin (no temp file on NVMe).
+    dd_proc = subprocess.Popen(
+        ["/usr/bin/dd", "if=/dev/zero", "bs=1000000", f"count={num_bytes // 1_000_000}"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    curl_proc = subprocess.Popen(
+        [
+            "/usr/bin/curl",
+            "-fsS",
+            "-o", "/dev/null",
+            "--max-time", "60",
+            "-X", "POST",
+            "--data-binary", "@-",
+            "-w", "%{size_upload} %{time_total} %{time_pretransfer}",
+            UP_URL,
+        ],
+        stdin=dd_proc.stdout,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    dd_proc.stdout.close()
+    stdout, stderr = curl_proc.communicate()
+    dd_proc.wait()
+    if curl_proc.returncode != 0:
+        raise RuntimeError(f"upload curl failed: {stderr.strip()}")
+    size_b, t_total, t_pre = [float(x) for x in stdout.strip().split()]
+    transfer_sec = max(t_total - t_pre, 1e-6)
+    return (size_b / transfer_sec) * 8.0
+
+
+def format_prom(now_ts, ok, down_bps, up_bps, latency_ms, jitter_ms):
+    lines = [
+        "# HELP isp_speedtest_success Whether the last Cloudflare ISP speedtest succeeded (1=ok, 0=fail).",
+        "# TYPE isp_speedtest_success gauge",
+        f"isp_speedtest_success {1 if ok else 0}",
+        "# HELP isp_speedtest_timestamp_seconds Unix timestamp of the last ISP speedtest.",
+        "# TYPE isp_speedtest_timestamp_seconds gauge",
+        f"isp_speedtest_timestamp_seconds {now_ts:.0f}",
+    ]
+    if ok:
+        lines.extend([
+            "# HELP isp_speedtest_download_bps Measured ISP download throughput in bits per second.",
+            "# TYPE isp_speedtest_download_bps gauge",
+            f"isp_speedtest_download_bps {down_bps:.2f}",
+            "# HELP isp_speedtest_upload_bps Measured ISP upload throughput in bits per second.",
+            "# TYPE isp_speedtest_upload_bps gauge",
+            f"isp_speedtest_upload_bps {up_bps:.2f}",
+            "# HELP isp_speedtest_latency_ms Median unloaded RTT latency to Cloudflare edge in milliseconds.",
+            "# TYPE isp_speedtest_latency_ms gauge",
+            f"isp_speedtest_latency_ms {latency_ms:.2f}",
+            "# HELP isp_speedtest_jitter_ms Mean consecutive latency jitter in milliseconds.",
+            "# TYPE isp_speedtest_jitter_ms gauge",
+            f"isp_speedtest_jitter_ms {jitter_ms:.2f}",
+        ])
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    dry_run = "--dry-run" in sys.argv[1:]
+    now_ts = time.time()
+    ok = False
+    down_bps = up_bps = latency_ms = jitter_ms = 0.0
+
+    try:
+        latency_ms, jitter_ms = measure_latency_ms(LATENCY_PROBES)
+        down_bps = measure_download_bps(DOWNLOAD_BYTES)
+        up_bps = measure_upload_bps(UPLOAD_BYTES)
+        ok = True
+    except Exception as exc:
+        print(f"ERROR: ISP speedtest failed: {exc}", file=sys.stderr)
+
+    content = format_prom(now_ts, ok, down_bps, up_bps, latency_ms, jitter_ms)
+
+    if dry_run:
+        print(content, end="")
+        if ok:
+            print(
+                f"# Summary: {down_bps / 1e6:.1f} Mbps down / {up_bps / 1e6:.1f} Mbps up "
+                f"| {latency_ms:.1f} ms latency ({jitter_ms:.1f} ms jitter)"
+            )
+        return 0 if ok else 1
+
+    tmp_path = TEXTFILE_PATH.with_suffix(".prom.tmp")
+    tmp_path.write_text(content, encoding="utf-8")
+    os.chmod(tmp_path, 0o644)
+    tmp_path.replace(TEXTFILE_PATH)
+
+    if ok:
+        print(
+            f"ISP speedtest OK: {down_bps / 1e6:.1f} Mbps down / {up_bps / 1e6:.1f} Mbps up "
+            f"| {latency_ms:.1f} ms latency ({jitter_ms:.1f} ms jitter)"
+        )
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

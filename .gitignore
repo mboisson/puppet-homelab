@@ -1,0 +1,14 @@
+# NEVER commit eyaml private keys or plaintext local overrides!
+keys/private_key.pkcs7.pem
+*private_key*.pem
+data/secrets.yaml
+data/nodes/*.yaml
+data/site/
+autoinstall/user-data
+
+# Editor / OS clutter
+.DS_Store
+*.swp
+*~
+__pycache__/
+*.pyc

@@ -1,0 +1,19 @@
+---
+# Homebox — Lightweight home inventory, warranties & maintenance tracker.
+homelab::homebox::image: 'ghcr.io/sysadminsmedia/homebox:latest-rootless'
+homelab::homebox::container_name: 'homebox'
+homelab::homebox::data_dir: '/var/lib/homebox'
+homelab::homebox::port: 3100
+homelab::homebox::local_host: 'inventory'
+homelab::homebox::memory_limit: '256m'
+homelab::homebox::log_level: 'warn'
+homelab::homebox::max_upload_mb: 25
+homelab::homebox::allow_registration: false
+homelab::homebox::enable_smtp: true
+homelab::homebox::admin_name: 'Admin'
+homelab::homebox::admin_email: ~
+homelab::homebox::admin_password: ~
+homelab::homebox::currency: 'USD'
+homelab::homebox::enable_pushover_notifier: false
+homelab::homebox::auto_update: false
+homelab::homebox::auto_update_schedule: 'Sun *-*-* 04:00:00'

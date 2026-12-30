@@ -1,0 +1,211 @@
+<%- |
+  Boolean                    $am_enabled,
+  Integer[1,65535]           $am_port,
+  String[1]                  $local_domain,
+  String[1]                  $local_scheme,
+  Hash[String[1], String[1]] $ha_log_aliases,
+| -%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Managed by Puppet (homelab::base)
+# Unified Day-2 CLI dispatcher for puppet-homelab operations on the mini PC.
+
+AM_ENABLED="<%= $am_enabled ? { true => 'true', default => 'false' } %>"
+AM_PORT="<%= $am_port %>"
+LOCAL_DOMAIN="<%= $local_domain %>"
+LOCAL_SCHEME="<%= $local_scheme %>"
+
+run_as_root() {
+  if [[ "${EUID}" -eq 0 ]]; then
+    "$@"
+  else
+    exec sudo "$@"
+  fi
+}
+
+usage() {
+  cat <<EOF
+Usage: homelab <command> [args...]
+
+Commands:
+  status                    Print host, container, backup, alert & failed-unit status
+  test [args...]            Run end-to-end homelab-smoke-test (--json, --skip-external, --strict)
+  sync [--force]            Pull GPG-verified commits and apply Puppet immediately
+  backup [args...]          Run homelab-backup (--check, --verify-restore, --snapshots, --target NAME)
+  hubitat-export [args...]  Run Hubitat Git exporter (--probe, --dry-run, --no-push, --hub NAME)
+  nextcloud-occ [args...]   Run Nextcloud occ inside container (e.g. status, user:list, files:scan)
+  updates [--send]          Run homelab-update-check (defaults to --dry-run unless --send is given)
+  alert-test [severity]     Send a 2-minute self-resolving test alert (warning|critical|info; default: warning)
+  dns-report [--send]       Show weekly blocked-DNS summary (defaults to --dry-run unless --send is given)
+  speedtest [--dry-run]     Run Cloudflare ISP speed & latency test
+  logs <service> [lines]    Show recent logs (default 60 lines) for a service or container
+  help                      Show this help message
+
+Log aliases:
+  ha<% $ha_log_aliases.each |$alias_name, $_cname| { %>, <%= $alias_name %><% } %>, scrypted, homebox, wallos, speedtest, nextcloud, nextcloud-db, nextcloud-redis (Docker containers)
+  sync, backup, hubitat-export, vm, vl, docker-logs, hubitat-logs, grafana, alerts, dns, unbound, caddy, cloudflared, hubitat, healthkit, smartd, router
+EOF
+}
+
+cmd_alert_test() {
+  local severity="${1:-warning}"
+  case "${severity}" in
+    critical|warning|info) ;;
+    *)
+      echo "ERROR: Invalid severity '${severity}'. Choose: critical, warning, or info." >&2
+      exit 2
+      ;;
+  esac
+
+  if [[ "${AM_ENABLED}" != "true" ]]; then
+    echo "Alertmanager is disabled; running homelab-update-check --test (direct SMTP)..."
+    run_as_root /usr/local/sbin/homelab-update-check --test
+    exit 0
+  fi
+
+  python3 - "${AM_PORT}" "${severity}" "${LOCAL_DOMAIN}" "${LOCAL_SCHEME}" <<'PY'
+import datetime, json, socket, sys, urllib.request
+
+port, severity, local_domain, local_scheme = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+host = socket.gethostname()
+now = datetime.datetime.now(datetime.timezone.utc)
+alert = {
+    "labels": {
+        "alertname": "HomelabAlertTest",
+        "severity": severity,
+        "category": "test",
+        "host": host,
+        "source": "homelab-cli",
+    },
+    "annotations": {
+        "summary": f"Manual {severity} test alert from homelab CLI on {host}",
+        "description": (
+            f"Verifies Alertmanager notification delivery ({severity} receiver). "
+            "Auto-resolves after 2 minutes."
+        ),
+    },
+    "startsAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "endsAt": (now + datetime.timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+}
+req = urllib.request.Request(
+    f"http://127.0.0.1:{port}/api/v2/alerts",
+    data=json.dumps([alert]).encode("utf-8"),
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(req, timeout=10) as resp:
+    if not (200 <= resp.status < 300):
+        raise SystemExit(f"Alertmanager returned HTTP {resp.status}")
+print(f"Sent '{severity}' test alert to Alertmanager ({local_scheme}://alerts.{local_domain}).")
+print("It will auto-resolve in 2 minutes.")
+PY
+}
+
+cmd_logs() {
+  local target="${1:-}"
+  local lines="${2:-60}"
+  if [[ -z "${target}" ]]; then
+    echo "Usage: homelab logs <service|container> [lines]" >&2
+    exit 2
+  fi
+  if [[ ! "${lines}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: lines must be an integer (got '${lines}')." >&2
+    exit 2
+  fi
+
+  case "${target}" in
+    ha)          run_as_root /usr/bin/docker logs --tail "${lines}" homeassistant ;;
+<% $ha_log_aliases.each |$alias_name, $cname| { -%>
+    <%= $alias_name %>)  run_as_root /usr/bin/docker logs --tail "${lines}" <%= $cname %> ;;
+<% } -%>
+    scrypted)    run_as_root /usr/bin/docker logs --tail "${lines}" scrypted ;;
+    homebox)     run_as_root /usr/bin/docker logs --tail "${lines}" homebox ;;
+    wallos)      run_as_root /usr/bin/docker logs --tail "${lines}" wallos ;;
+    speedtest)   run_as_root /usr/bin/docker logs --tail "${lines}" openspeedtest ;;
+    nextcloud)   run_as_root /usr/bin/docker logs --tail "${lines}" nextcloud ;;
+    nextcloud-db) run_as_root /usr/bin/docker logs --tail "${lines}" nextcloud-db ;;
+    nextcloud-redis) run_as_root /usr/bin/docker logs --tail "${lines}" nextcloud-redis ;;
+    sync|puppet) run_as_root /usr/bin/journalctl -u puppet-homelab-sync -n "${lines}" --no-pager ;;
+    backup)      run_as_root /usr/bin/journalctl -u homelab-backup -n "${lines}" --no-pager ;;
+    hubitat-export) run_as_root /usr/bin/journalctl -u homelab-hubitat-export -n "${lines}" --no-pager ;;
+    vm)          run_as_root /usr/bin/journalctl -u victoriametrics -n "${lines}" --no-pager ;;
+    vl|victorialogs) run_as_root /usr/bin/journalctl -u victorialogs -n "${lines}" --no-pager ;;
+    docker-logs) run_as_root /usr/bin/journalctl -u homelab-docker-logs -n "${lines}" --no-pager ;;
+    hubitat-logs) run_as_root /usr/bin/journalctl -u 'hubitat2logs@*' -n "${lines}" --no-pager ;;
+    grafana)     run_as_root /usr/bin/journalctl -u grafana-server -n "${lines}" --no-pager ;;
+    alerts)      run_as_root /usr/bin/journalctl -u prometheus-alertmanager -n "${lines}" --no-pager ;;
+    dns|adguard) run_as_root /usr/bin/journalctl -u adguardhome -n "${lines}" --no-pager ;;
+    hubitat)     run_as_root /usr/bin/journalctl -u 'hubitat2prom@*' -n "${lines}" --no-pager ;;
+    healthkit)   run_as_root /usr/bin/journalctl -u 'healthkit-ingester@*' -n "${lines}" --no-pager ;;
+    smartd)      run_as_root /usr/bin/journalctl -u smartmontools -n "${lines}" --no-pager ;;
+    router)      run_as_root /usr/bin/journalctl -u homelab-router-stats -n "${lines}" --no-pager ;;
+    *)           run_as_root /usr/bin/journalctl -u "${target}" -n "${lines}" --no-pager ;;
+  esac
+}
+
+cmd="${1:-help}"
+shift || true
+
+case "${cmd}" in
+  status)
+    if [[ -x /etc/update-motd.d/99-homelab ]]; then
+      /etc/update-motd.d/99-homelab
+    fi
+    failed="$(systemctl list-units --failed --plain --no-legend --no-pager 2>/dev/null || true)"
+    if [[ -n "${failed}" ]]; then
+      echo "Failed systemd units:"
+      printf '%s\n' "${failed}"
+    else
+      echo "Systemd: all units healthy (0 failed)"
+    fi
+    ;;
+  test)
+    run_as_root /usr/local/sbin/homelab-smoke-test "$@"
+    ;;
+  sync)
+    run_as_root /usr/local/sbin/puppet-homelab-sync "$@"
+    ;;
+  backup)
+    run_as_root /usr/local/sbin/homelab-backup "$@"
+    ;;
+  hubitat-export)
+    run_as_root /usr/local/sbin/homelab-hubitat-export "$@"
+    ;;
+  nextcloud-occ)
+    run_as_root /usr/bin/docker exec -u www-data nextcloud php /var/www/html/occ "$@"
+    ;;
+  updates)
+    if [[ "${1:-}" == "--send" ]]; then
+      shift
+      run_as_root /usr/local/sbin/homelab-update-check "$@"
+    else
+      run_as_root /usr/local/sbin/homelab-update-check --dry-run "$@"
+    fi
+    ;;
+  alert-test)
+    cmd_alert_test "$@"
+    ;;
+  dns-report)
+    if [[ "${1:-}" == "--send" ]]; then
+      shift
+      run_as_root /usr/local/sbin/homelab-dns-report "$@"
+    else
+      run_as_root /usr/local/sbin/homelab-dns-report --dry-run "$@"
+    fi
+    ;;
+  speedtest)
+    run_as_root /usr/local/sbin/homelab-speedtest "$@"
+    ;;
+  logs)
+    cmd_logs "$@"
+    ;;
+  help|-h|--help)
+    usage
+    ;;
+  *)
+    echo "Unknown command: ${cmd}" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

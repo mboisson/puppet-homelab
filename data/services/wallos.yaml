@@ -1,0 +1,18 @@
+---
+# Wallos — Lightweight subscription & annual renewal tracker (SQLite).
+homelab::wallos::image: 'bellamy/wallos:latest'
+homelab::wallos::container_name: 'wallos'
+homelab::wallos::data_dir: '/var/lib/wallos'
+homelab::wallos::port: 8282
+homelab::wallos::local_host: 'subs'
+homelab::wallos::memory_limit: '256m'
+homelab::wallos::admin_username: 'admin'
+homelab::wallos::admin_email: ~
+homelab::wallos::admin_password: ~
+homelab::wallos::currency: 'USD'
+homelab::wallos::language: 'en'
+homelab::wallos::allow_registration: false
+homelab::wallos::enable_smtp_notifications: true
+homelab::wallos::enable_pushover_notifications: false
+homelab::wallos::auto_update: false
+homelab::wallos::auto_update_schedule: 'Sun *-*-* 04:15:00'

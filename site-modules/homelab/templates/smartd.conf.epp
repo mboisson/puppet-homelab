@@ -1,0 +1,12 @@
+<%- |
+  String[1] $alert_script,
+| -%>
+# Managed by Puppet (homelab::update_alerts)
+# Continuously monitor all SATA and NVMe drives via smartd:
+#   -a                       monitor SMART health, attributes, error & self-test logs
+#   -o on -S on              enable automatic offline testing & attribute autosave
+#   -n standby,q             do not spin up sleeping HDDs
+#   -s (S/../../7/03|L/../../1/04)  weekly short self-test (Sun 03:00) & monthly long self-test (1st 04:00)
+#   -W 4,55,65               log 4C temp deltas, warn at 55C, critical alert at 65C
+#   -m <nomailer> -M exec    route alerts immediately into Alertmanager (with Gmail SMTP fallback)
+DEVICESCAN -a -o on -S on -n standby,q -s (S/../../7/03|L/../../1/04) -W 4,55,65 -m <nomailer> -M exec <%= $alert_script %>

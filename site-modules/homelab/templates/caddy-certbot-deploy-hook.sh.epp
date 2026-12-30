@@ -1,0 +1,27 @@
+<%- |
+  String[1] $local_domain,
+  String[1] $cert_dir,
+| -%>
+#!/usr/bin/env bash
+# Managed by Puppet (homelab::caddy)
+# Certbot deploy hook: copies the renewed wildcard certificate into /etc/caddy/certs
+# with root:caddy 0640 permissions and reloads Caddy cleanly.
+set -euo pipefail
+
+LIVE_DIR="/etc/letsencrypt/live/<%= $local_domain %>"
+DEST_DIR="<%= $cert_dir %>"
+
+if [[ ! -r "${LIVE_DIR}/fullchain.pem" || ! -r "${LIVE_DIR}/privkey.pem" ]]; then
+  echo "ERROR: Expected Certbot certificate files not found under ${LIVE_DIR}" >&2
+  exit 1
+fi
+
+install -d -m 0750 -o root -g caddy "${DEST_DIR}"
+install -m 0640 -o root -g caddy "${LIVE_DIR}/fullchain.pem" "${DEST_DIR}/fullchain.pem.tmp"
+install -m 0640 -o root -g caddy "${LIVE_DIR}/privkey.pem" "${DEST_DIR}/privkey.pem.tmp"
+mv -f "${DEST_DIR}/fullchain.pem.tmp" "${DEST_DIR}/fullchain.pem"
+mv -f "${DEST_DIR}/privkey.pem.tmp" "${DEST_DIR}/privkey.pem"
+
+if systemctl is-active -q caddy; then
+  systemctl reload caddy
+fi

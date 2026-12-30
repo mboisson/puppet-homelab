@@ -1,0 +1,28 @@
+---
+# Grafana OSS (bare-metal APT package from apt.grafana.com + systemd).
+homelab::grafana::listen_addr: '127.0.0.1'
+homelab::grafana::port: 3000
+homelab::grafana::local_host: 'grafana'
+homelab::grafana::log_level: 'warn'
+homelab::grafana::root_url: "https://grafana.%{lookup('homelab::domain')}"
+homelab::grafana::admin_user: 'admin'
+homelab::grafana::users: {}
+homelab::grafana::git_sync_enabled: false
+homelab::grafana::git_sync_repo_name: 'homelab-dashboards'
+homelab::grafana::git_sync_title: 'Homelab Dashboards'
+homelab::grafana::git_sync_github_url: ~
+homelab::grafana::git_sync_branch: 'main'
+homelab::grafana::git_sync_path: 'dashboards'
+homelab::grafana::git_sync_interval_seconds: 60
+homelab::grafana::git_sync_workflows:
+  - 'write'
+  - 'branch'
+homelab::grafana::git_sync_github_token: ~
+homelab::grafana::enable_smtp: true
+homelab::grafana::provision_alert_rules: true
+homelab::grafana::alert_cpu_temp_celsius: 85
+homelab::grafana::alert_memory_percent: 90
+homelab::grafana::alert_disk_percent: 85
+homelab::grafana::alert_isp_min_download_mbps: 0
+homelab::grafana::alert_hubitat_min_free_mem_kb: 150000
+homelab::grafana::allowed_cidrs: []

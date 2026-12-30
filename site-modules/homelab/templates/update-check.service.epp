@@ -1,0 +1,14 @@
+<%- |
+  String[1] $check_script,
+| -%>
+# Managed by Puppet (homelab::update_alerts)
+[Unit]
+Description=Check for pending reboots and available homelab updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $check_script %>
+StandardOutput=journal
+StandardError=journal

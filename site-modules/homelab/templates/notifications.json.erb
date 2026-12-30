@@ -1,0 +1,13 @@
+<%-
+  require 'json'
+-%>
+<%= JSON.pretty_generate({
+  'smtp_host'        => @effective_smtp_host,
+  'smtp_port'        => @effective_smtp_port,
+  'smtp_use_ssl'     => @effective_smtp_use_ssl,
+  'smtp_user'        => @effective_smtp_user,
+  'smtp_password'    => @effective_smtp_password,
+  'mail_from'        => @effective_mail_from,
+  'mail_to'          => @effective_mail_to,
+  'alertmanager_url' => @alertmanager_url,
+}) %>

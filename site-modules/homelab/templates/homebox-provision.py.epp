@@ -1,0 +1,298 @@
+<%- | String[1] $config_file | -%>
+#!/usr/bin/env python3
+"""Idempotently pre-provisions Homebox via its official REST API:
+  - Registers the initial admin user (temporarily toggling registration on and
+    back off in a finally block if HBOX_OPTIONS_ALLOW_REGISTRATION=false)
+  - Sets the group's currency (e.g. CAD) via PUT /api/v1/groups
+  - Creates/updates the 'Homelab Pushover' notifier via /api/v1/notifiers
+    reusing the encrypted Pushover keys from homelab::alertmanager
+
+Zero direct SQLite writes are performed; --check inspects homebox.db read-only
+so Puppet stays idempotent even if you later change your password in the UI.
+"""
+
+import argparse
+import json
+import pathlib
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CONFIG_FILE = "<%= $config_file %>"
+NOTIFIER_NAME = "Homelab Pushover"
+
+
+def build_pushover_shoutrrr_url(user_key: str, api_token: str) -> str:
+    tok = urllib.parse.quote(api_token.strip(), safe="")
+    ukey = urllib.parse.quote(user_key.strip(), safe="")
+    return f"pushover://shoutrrr:{tok}@{ukey}/"
+
+
+def normalize_bearer(token: str) -> str:
+    t = (token or "").strip()
+    if not t:
+        return ""
+    if t.lower().startswith("bearer "):
+        return t
+    return f"Bearer {t}"
+
+
+def api_request(base_url: str, path: str, method: str = "GET", payload=None, auth_header: str = "", timeout: int = 10):
+    url = base_url.rstrip("/") + path
+    headers = {"Accept": "application/json"}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    if auth_header:
+        headers["Authorization"] = auth_header
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return resp.status, (json.loads(raw) if raw.strip() else None)
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(raw) if raw.strip() else raw
+        except Exception:
+            parsed = raw
+        return exc.code, parsed
+
+
+def wait_for_homebox(base_url: str, timeout_sec: int = 45) -> bool:
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        try:
+            code, _ = api_request(base_url, "/api/v1/status", timeout=3)
+            if code == 200:
+                return True
+        except Exception:
+            pass
+        time.sleep(1.5)
+    return False
+
+
+def is_configured(cfg: dict) -> bool:
+    email = (cfg.get("admin_email") or "").strip()
+    pwd = (cfg.get("admin_password") or "").strip()
+    if not email or not pwd or "REPLACE_" in pwd or "REPLACE_" in email:
+        return False
+    return True
+
+
+def check_db_converged(db_path: pathlib.Path, cfg: dict):
+    """Read-only SQLite check returning (user_exists, converged_bool)."""
+    if not db_path.exists():
+        return False, False
+    email = cfg["admin_email"].strip().lower()
+    want_currency = (cfg.get("currency") or "USD").strip().upper()
+    want_pushover = bool(cfg.get("pushover_enabled")) and bool(cfg.get("pushover_user_key")) and bool(cfg.get("pushover_api_token"))
+    want_url = (
+        build_pushover_shoutrrr_url(cfg["pushover_user_key"], cfg["pushover_api_token"])
+        if want_pushover
+        else None
+    )
+
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return False, False
+
+    try:
+        cur = conn.cursor()
+        row = cur.execute(
+            "SELECT id, default_group_id FROM users WHERE LOWER(email) = ? LIMIT 1",
+            (email,),
+        ).fetchone()
+        if not row:
+            return False, False
+        user_id, group_id = row[0], row[1]
+
+        if group_id is not None:
+            grow = cur.execute("SELECT currency FROM groups WHERE id = ? LIMIT 1", (group_id,)).fetchone()
+            if not grow or (grow[0] or "").strip().upper() != want_currency:
+                return True, False
+
+        if want_url:
+            nrow = cur.execute(
+                "SELECT url, is_active FROM notifiers WHERE user_id = ? AND name = ? LIMIT 1",
+                (user_id, NOTIFIER_NAME),
+            ).fetchone()
+            if not nrow or nrow[0] != want_url or not bool(nrow[1]):
+                return True, False
+
+        return True, True
+    except sqlite3.Error:
+        return False, False
+    finally:
+        conn.close()
+
+
+def set_registration_env(env_path: pathlib.Path, allow: bool):
+    text = env_path.read_text(encoding="utf-8")
+    val = "true" if allow else "false"
+    if re.search(r"^HBOX_OPTIONS_ALLOW_REGISTRATION=", text, flags=re.M):
+        new_text = re.sub(
+            r"^HBOX_OPTIONS_ALLOW_REGISTRATION=.*$",
+            f"HBOX_OPTIONS_ALLOW_REGISTRATION={val}",
+            text,
+            flags=re.M,
+        )
+    else:
+        new_text = text.rstrip("\n") + f"\nHBOX_OPTIONS_ALLOW_REGISTRATION={val}\n"
+    env_path.write_text(new_text, encoding="utf-8")
+
+
+def recreate_container(compose_file: str):
+    subprocess.run(
+        ["/usr/bin/docker", "compose", "-f", compose_file, "up", "-d", "--force-recreate"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def provision(cfg: dict) -> int:
+    base_url = cfg["url"]
+    db_path = pathlib.Path(cfg["db_path"])
+    env_path = pathlib.Path(cfg["env_file"])
+    compose_file = cfg["compose_file"]
+
+    if not wait_for_homebox(base_url):
+        print("ERROR: Homebox did not become ready on /api/v1/status", file=sys.stderr)
+        return 1
+
+    user_exists, converged = check_db_converged(db_path, cfg)
+    if converged:
+        return 0
+
+    if not user_exists:
+        reg_payload = {
+            "name": cfg.get("admin_name") or "Admin",
+            "email": cfg["admin_email"].strip(),
+            "password": cfg["admin_password"],
+        }
+        code, body = api_request(base_url, "/api/v1/users/register", method="POST", payload=reg_payload)
+        if code == 403 and not cfg.get("allow_registration", False) and env_path.exists():
+            # Temporarily allow registration strictly for initial user creation,
+            # always restoring HBOX_OPTIONS_ALLOW_REGISTRATION=false afterward.
+            try:
+                set_registration_env(env_path, True)
+                recreate_container(compose_file)
+                if not wait_for_homebox(base_url):
+                    print("ERROR: Homebox failed to restart for initial registration", file=sys.stderr)
+                    return 1
+                code, body = api_request(base_url, "/api/v1/users/register", method="POST", payload=reg_payload)
+            finally:
+                set_registration_env(env_path, False)
+                recreate_container(compose_file)
+                wait_for_homebox(base_url)
+
+        if code not in (200, 201, 204):
+            print(f"ERROR: Homebox user registration failed (HTTP {code}): {body}", file=sys.stderr)
+            return 1
+        print(f"Registered initial Homebox user: {cfg['admin_email']}")
+
+    # Authenticate via official REST API to set currency & Pushover notifier
+    login_code, login_body = api_request(
+        base_url,
+        "/api/v1/users/login",
+        method="POST",
+        payload={
+            "username": cfg["admin_email"].strip(),
+            "password": cfg["admin_password"],
+            "stayLoggedIn": False,
+        },
+    )
+    if login_code != 200 or not isinstance(login_body, dict) or not login_body.get("token"):
+        print(
+            f"WARNING: Homebox login failed (HTTP {login_code}); if you changed your password in the UI, "
+            "manage currency/notifiers directly in Homebox.",
+            file=sys.stderr,
+        )
+        return 0 if user_exists else 1
+
+    auth_header = normalize_bearer(login_body["token"])
+
+    # 1. Ensure group currency matches Hiera (e.g. CAD)
+    want_currency = (cfg.get("currency") or "USD").strip().upper()
+    gcode, gbody = api_request(base_url, "/api/v1/groups", auth_header=auth_header)
+    if gcode == 200 and isinstance(gbody, dict):
+        cur_currency = (gbody.get("currency") or "").strip().upper()
+        cur_name = gbody.get("name") or "Home"
+        if cur_currency != want_currency:
+            ucode, ubody = api_request(
+                base_url,
+                "/api/v1/groups",
+                method="PUT",
+                payload={"name": cur_name, "currency": want_currency},
+                auth_header=auth_header,
+            )
+            if ucode not in (200, 204):
+                print(f"ERROR: Failed to set Homebox currency to {want_currency} (HTTP {ucode}): {ubody}", file=sys.stderr)
+                return 1
+            print(f"Set Homebox group currency to {want_currency}")
+
+    # 2. Ensure 'Homelab Pushover' notifier exists and matches encrypted keys
+    if cfg.get("pushover_enabled") and cfg.get("pushover_user_key") and cfg.get("pushover_api_token"):
+        want_url = build_pushover_shoutrrr_url(cfg["pushover_user_key"], cfg["pushover_api_token"])
+        ncode, nbody = api_request(base_url, "/api/v1/notifiers", auth_header=auth_header)
+        if ncode == 200 and isinstance(nbody, list):
+            existing = next((n for n in nbody if isinstance(n, dict) and n.get("name") == NOTIFIER_NAME), None)
+            if existing is None:
+                ccode, cbody = api_request(
+                    base_url,
+                    "/api/v1/notifiers",
+                    method="POST",
+                    payload={"name": NOTIFIER_NAME, "isActive": True, "url": want_url},
+                    auth_header=auth_header,
+                )
+                if ccode not in (200, 201):
+                    print(f"ERROR: Failed to create Homebox Pushover notifier (HTTP {ccode}): {cbody}", file=sys.stderr)
+                    return 1
+                print("Created Homebox Pushover notifier")
+            elif existing.get("url") != want_url or not existing.get("isActive"):
+                nid = existing.get("id")
+                ucode, ubody = api_request(
+                    base_url,
+                    f"/api/v1/notifiers/{nid}",
+                    method="PUT",
+                    payload={"name": NOTIFIER_NAME, "isActive": True, "url": want_url},
+                    auth_header=auth_header,
+                )
+                if ucode not in (200, 204):
+                    print(f"ERROR: Failed to update Homebox Pushover notifier (HTTP {ucode}): {ubody}", file=sys.stderr)
+                    return 1
+                print("Updated Homebox Pushover notifier")
+
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true", help="Exit 0 if converged, 1 if provisioning needed")
+    args = parser.parse_args()
+
+    cfg_path = pathlib.Path(CONFIG_FILE)
+    if not cfg_path.exists():
+        return 0
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if not is_configured(cfg):
+        return 0
+
+    if args.check:
+        _, converged = check_db_converged(pathlib.Path(cfg["db_path"]), cfg)
+        return 0 if converged else 1
+
+    return provision(cfg)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

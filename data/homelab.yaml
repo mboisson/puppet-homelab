@@ -1,0 +1,85 @@
+---
+# ===========================================================================
+# Generic Homelab Configuration & Feature Toggles (Public Safe Defaults)
+# ===========================================================================
+# Override site-specific settings in your private site config:
+#   - External config repo: /opt/puppet-homelab-config/data/homelab.yaml
+#   - Or single-repo overlay: data/site/homelab.yaml
+# Detailed per-service configuration lives in data/services/<service>.yaml.
+
+# Deep-merge hashes so secrets.eyaml and site overlays only need to override
+# individual keys (e.g., API tokens, alert thresholds, or target passwords)
+# without duplicating entire service definitions.
+lookup_options:
+  homelab::hubitat2prom::instances:
+    merge:
+      strategy: deep
+  homelab::healthkit::instances:
+    merge:
+      strategy: deep
+  homelab::homeassistant::instances:
+    merge:
+      strategy: deep
+  homelab::grafana::users:
+    merge:
+      strategy: deep
+  homelab::grafana::alert_groups:
+    merge:
+      strategy: deep
+  homelab::caddy::vhosts:
+    merge:
+      strategy: deep
+  homelab::backup::targets:
+    merge:
+      strategy: deep
+  homelab::hubitat_hubs:
+    merge:
+      strategy: deep
+  homelab::hubitat_export::hubs:
+    merge:
+      strategy: deep
+
+# ---------------------------------------------------------------------------
+# Core Host Identity & Base OS
+# ---------------------------------------------------------------------------
+homelab::domain: 'example.com'
+homelab::local_domain: 'home.arpa'
+homelab::timezone: 'UTC'
+homelab::base_dir: '/opt/homelab'
+homelab::swap_size_mb: 4096
+homelab::base::enable_ssh_motd: true
+
+# Admin user(s) provisioned before SSH hardening disables password auth.
+# Define your user + SSH public key in your site homelab.yaml!
+homelab::admin_users: {}
+
+# ---------------------------------------------------------------------------
+# Feature Toggles (Core vs. Opt-In Services)
+# ---------------------------------------------------------------------------
+# Core infrastructure (enabled by default)
+homelab::hardening::enabled: true       # SSH hardening, UFW firewall, fail2ban, unattended-upgrades
+homelab::monitoring::enabled: true      # node_exporter, blackbox_exporter, SMART/Docker stats, ISP speedtest
+homelab::alertmanager::enabled: true    # Prometheus Alertmanager (unified alert routing, silences & Web UI)
+homelab::grafana::enabled: true         # Grafana OSS dashboards, alerting rules & optional Git Sync
+homelab::portal::enabled: true          # Static LAN startpage with live VictoriaMetrics & Alertmanager tiles
+homelab::caddy::local_access: true      # Caddy reverse proxy for LAN hostnames (*.<local_domain>)
+homelab::caddy::local_tls_enabled: false # Wildcard Let's Encrypt LAN TLS via acme.sh + Cloudflare DNS-01
+homelab::dns::enabled: true             # AdGuard Home (:53, ad-blocking + split-DNS) -> Unbound (:5335, DNSSEC)
+homelab::update_alerts::enabled: true   # Daily apt/Docker/firmware/cert expiry & health checks
+homelab::backup::enabled: true          # Nightly encrypted Restic backups (local + S3/R2 off-site targets)
+
+# Optional & hardware-specific features (opt-in: false by default)
+homelab::remote_access: false           # Public exposure via Cloudflare Tunnel (off = LAN-only)
+homelab::autodeploy::enabled: false     # GPG-verified GitOps timer (puppet-homelab-sync)
+homelab::enable_bluetooth: false        # BlueZ + USB dongle firmware/power rules & onboard BT disable rules
+homelab::lan_watch::enabled: false      # Periodic ARP scan alerting on unknown LAN MAC addresses
+homelab::router::enabled: false         # ASUSWRT-Merlin router SSH telemetry (temp, WAN/VPN, AiMesh)
+homelab::victorialogs::enabled: false   # VictoriaLogs centralized log store + journald/Docker/syslog shippers
+homelab::scrypted::enabled: false       # Scrypted container (HomeKit Secure Video camera bridge)
+homelab::homebox::enabled: false        # Homebox container (household inventory & warranty tracker)
+homelab::wallos::enabled: false         # Wallos container (recurring subscription tracker)
+homelab::lan_speedtest::enabled: false  # OpenSpeedTest container (in-browser LAN/Wi-Fi speedtest)
+homelab::nextcloud::enabled: false      # Nextcloud + PostgreSQL + Redis stack (files, CalDAV, CardDAV)
+homelab::hubitat2prom::enabled: false   # Hubitat Elevation Prometheus exporter(s)
+homelab::hubitat_export::enabled: false # Nightly Git export of Hubitat Elevation apps/drivers/rules
+homelab::healthkit::enabled: false      # Apple Health Auto Export ingester -> VictoriaMetrics

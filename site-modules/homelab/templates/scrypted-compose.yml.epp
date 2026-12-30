@@ -1,0 +1,28 @@
+<%- |
+  String[1] $image,
+  String[1] $container_name,
+  String[1] $data_dir,
+  String[1] $timezone,
+  String[1] $memory_limit,
+  Boolean   $enable_hwaccel,
+| -%>
+# Managed by Puppet (homelab::scrypted)
+services:
+  scrypted:
+    image: <%= $image %>
+    container_name: <%= $container_name %>
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: <%= $memory_limit %>
+    pids_limit: 512
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - TZ=<%= $timezone %>
+    volumes:
+      - <%= $data_dir %>:/server/volume
+      - /etc/localtime:/etc/localtime:ro
+<% if $enable_hwaccel { -%>
+    devices:
+      - /dev/dri:/dev/dri
+<% } -%>

@@ -1,0 +1,274 @@
+<%- | String[1] $config_file | -%>
+#!/usr/bin/env python3
+"""Idempotently pre-provisions Wallos:
+  1. Triggers Wallos's own SQLite migrations via GET /registration.php
+  2. Creates the initial user & main currency (e.g. CAD) via Wallos's official
+     JSON registration endpoint (POST /api/users/register.php)
+  3. Defensively syncs Pushover and Gmail SMTP notification credentials (reused
+     from data/secrets.eyaml) and admin.registrations_open in wallos.db,
+     verifying table/column schemas via PRAGMA table_info before writing.
+"""
+
+import argparse
+import json
+import os
+import pathlib
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.request
+
+CONFIG_FILE = "<%= $config_file %>"
+
+
+def http_call(base_url: str, path: str, method: str = "GET", payload=None, timeout: int = 10):
+    url = base_url.rstrip("/") + path
+    headers = {"Accept": "application/json"}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8", errors="replace")
+
+
+def wait_for_wallos(base_url: str, timeout_sec: int = 45) -> bool:
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        try:
+            code, _ = http_call(base_url, "/registration.php", timeout=5)
+            if code in (200, 301, 302):
+                return True
+        except Exception:
+            pass
+        time.sleep(1.5)
+    return False
+
+
+def is_configured(cfg: dict) -> bool:
+    user = (cfg.get("admin_username") or "").strip()
+    email = (cfg.get("admin_email") or "").strip()
+    pwd = (cfg.get("admin_password") or "").strip()
+    if not user or not email or not pwd or "REPLACE_" in pwd or "REPLACE_" in email:
+        return False
+    return True
+
+
+def table_columns(conn: sqlite3.Connection, table: str) -> set:
+    try:
+        rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+        return {r[1] for r in rows}
+    except sqlite3.Error:
+        return set()
+
+
+def find_user(conn: sqlite3.Connection, username: str, email: str):
+    if not {"id", "username", "email", "main_currency"}.issubset(table_columns(conn, "user")):
+        return None
+    row = conn.execute(
+        "SELECT id, main_currency FROM user WHERE LOWER(username) = ? OR LOWER(email) = ? LIMIT 1",
+        (username.lower(), email.lower()),
+    ).fetchone()
+    if not row:
+        return None
+    return int(row[0]), str(row[1]) if row[1] is not None else ""
+
+
+def check_or_apply_db(db_path: pathlib.Path, cfg: dict, apply: bool = False):
+    """Returns (user_exists, converged_or_applied_ok, changed)."""
+    if not db_path.exists():
+        return False, False, False
+
+    uri = f"file:{db_path}?mode=ro" if not apply else str(db_path)
+    try:
+        conn = sqlite3.connect(uri, uri=not apply, timeout=15)
+    except sqlite3.Error:
+        return False, False, False
+
+    changed = False
+    try:
+        found = find_user(conn, cfg["admin_username"].strip(), cfg["admin_email"].strip())
+        if not found:
+            return False, False, False
+        user_id, cur_main_currency = found
+
+        # 1. Verify/set main_currency to requested ISO code (e.g. CAD)
+        want_currency = (cfg.get("currency") or "USD").strip().upper()
+        if {"id", "user_id", "code"}.issubset(table_columns(conn, "currencies")):
+            crow = conn.execute(
+                "SELECT id FROM currencies WHERE user_id = ? AND UPPER(code) = ? LIMIT 1",
+                (user_id, want_currency),
+            ).fetchone()
+            if crow and str(crow[0]) != cur_main_currency:
+                if not apply:
+                    return True, False, False
+                conn.execute("UPDATE user SET main_currency = ? WHERE id = ?", (str(crow[0]), user_id))
+                changed = True
+
+        # 2. Verify/sync Pushover notifications
+        if cfg.get("pushover_enabled") and cfg.get("pushover_user_key") and cfg.get("pushover_api_token"):
+            pcols = table_columns(conn, "pushover_notifications")
+            if {"enabled", "user_key", "token", "user_id"}.issubset(pcols):
+                prow = conn.execute(
+                    "SELECT enabled, user_key, token FROM pushover_notifications WHERE user_id = ? LIMIT 1",
+                    (user_id,),
+                ).fetchone()
+                want_ukey = cfg["pushover_user_key"]
+                want_tok = cfg["pushover_api_token"]
+                if not prow or int(prow[0] or 0) != 1 or prow[1] != want_ukey or prow[2] != want_tok:
+                    if not apply:
+                        return True, False, False
+                    if prow is None:
+                        conn.execute(
+                            "INSERT INTO pushover_notifications (enabled, user_key, token, user_id) VALUES (1, ?, ?, ?)",
+                            (want_ukey, want_tok, user_id),
+                        )
+                    else:
+                        conn.execute(
+                            "UPDATE pushover_notifications SET enabled = 1, user_key = ?, token = ? WHERE user_id = ?",
+                            (want_ukey, want_tok, user_id),
+                        )
+                    changed = True
+
+        # 3. Verify/sync Gmail SMTP notifications
+        if cfg.get("smtp_enabled") and cfg.get("smtp_host") and cfg.get("smtp_user") and cfg.get("smtp_password"):
+            ecols = table_columns(conn, "email_notifications")
+            req_ecols = {
+                "enabled", "smtp_address", "smtp_port", "smtp_username",
+                "smtp_password", "from_email", "other_emails", "encryption", "user_id",
+            }
+            if req_ecols.issubset(ecols):
+                erow = conn.execute(
+                    "SELECT enabled, smtp_address, smtp_port, smtp_username, smtp_password, from_email, encryption "
+                    "FROM email_notifications WHERE user_id = ? LIMIT 1",
+                    (user_id,),
+                ).fetchone()
+                want_host = cfg["smtp_host"]
+                want_port = int(cfg.get("smtp_port") or 587)
+                want_user = cfg["smtp_user"]
+                want_pass = cfg["smtp_password"]
+                want_from = cfg.get("mail_from") or want_user
+                want_enc = cfg.get("smtp_encryption") or "tls"
+                matches = (
+                    erow is not None
+                    and int(erow[0] or 0) == 1
+                    and erow[1] == want_host
+                    and int(erow[2] or 0) == want_port
+                    and erow[3] == want_user
+                    and erow[4] == want_pass
+                    and erow[5] == want_from
+                    and erow[6] == want_enc
+                )
+                if not matches:
+                    if not apply:
+                        return True, False, False
+                    if erow is None:
+                        conn.execute(
+                            "INSERT INTO email_notifications "
+                            "(enabled, smtp_address, smtp_port, smtp_username, smtp_password, from_email, other_emails, encryption, user_id) "
+                            "VALUES (1, ?, ?, ?, ?, ?, '', ?, ?)",
+                            (want_host, want_port, want_user, want_pass, want_from, want_enc, user_id),
+                        )
+                    else:
+                        conn.execute(
+                            "UPDATE email_notifications "
+                            "SET enabled = 1, smtp_address = ?, smtp_port = ?, smtp_username = ?, "
+                            "smtp_password = ?, from_email = ?, encryption = ? WHERE user_id = ?",
+                            (want_host, want_port, want_user, want_pass, want_from, want_enc, user_id),
+                        )
+                    changed = True
+
+        # 4. Lock registrations_open according to allow_registration
+        if "registrations_open" in table_columns(conn, "admin"):
+            want_open = 1 if cfg.get("allow_registration", False) else 0
+            arow = conn.execute("SELECT registrations_open FROM admin LIMIT 1").fetchone()
+            if arow is not None and int(arow[0] or 0) != want_open:
+                if not apply:
+                    return True, False, False
+                conn.execute("UPDATE admin SET registrations_open = ?", (want_open,))
+                changed = True
+
+        if apply and changed:
+            conn.commit()
+        return True, True, changed
+    finally:
+        conn.close()
+
+
+def fix_db_ownership(db_path: pathlib.Path, uid: int, gid: int):
+    for suffix in ("", "-wal", "-shm"):
+        p = pathlib.Path(str(db_path) + suffix)
+        if p.exists():
+            try:
+                os.chown(p, uid, gid)
+            except OSError:
+                pass
+
+
+def provision(cfg: dict) -> int:
+    base_url = cfg["url"]
+    db_path = pathlib.Path(cfg["db_path"])
+
+    if not wait_for_wallos(base_url):
+        print("ERROR: Wallos did not become ready on /registration.php", file=sys.stderr)
+        return 1
+
+    user_exists, converged, _ = check_or_apply_db(db_path, cfg, apply=False)
+    if converged:
+        return 0
+
+    if not user_exists:
+        reg_payload = {
+            "username": cfg["admin_username"].strip(),
+            "email": cfg["admin_email"].strip(),
+            "password": cfg["admin_password"],
+            "confirm_password": cfg["admin_password"],
+            "main_currency": (cfg.get("currency") or "USD").strip().upper(),
+            "language": cfg.get("language") or "en",
+        }
+        code, raw = http_call(base_url, "/api/users/register.php", method="POST", payload=reg_payload)
+        try:
+            body = json.loads(raw) if raw.strip() else {}
+        except Exception:
+            body = {"raw": raw}
+        if code not in (200, 201) or body.get("success") is False:
+            # Handle case where user already existed via another path
+            if body.get("code") not in ("username_exists", "email_exists"):
+                print(f"ERROR: Wallos user registration failed (HTTP {code}): {body}", file=sys.stderr)
+                return 1
+        else:
+            print(f"Registered initial Wallos user: {cfg['admin_username']} (currency {reg_payload['main_currency']})")
+
+    user_exists, ok, changed = check_or_apply_db(db_path, cfg, apply=True)
+    if changed:
+        fix_db_ownership(db_path, int(cfg.get("db_uid", 82)), int(cfg.get("db_gid", 82)))
+        print("Updated Wallos notifications, currency & registration settings in wallos.db")
+    return 0 if (user_exists and ok) else 1
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true", help="Exit 0 if converged, 1 if provisioning needed")
+    args = parser.parse_args()
+
+    cfg_path = pathlib.Path(CONFIG_FILE)
+    if not cfg_path.exists():
+        return 0
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if not is_configured(cfg):
+        return 0
+
+    if args.check:
+        _, converged, _ = check_or_apply_db(pathlib.Path(cfg["db_path"]), cfg, apply=False)
+        return 0 if converged else 1
+
+    return provision(cfg)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

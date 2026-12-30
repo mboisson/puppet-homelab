@@ -1,0 +1,18 @@
+---
+# Unified alert dashboard & silence engine (Prometheus Alertmanager, bare-metal).
+homelab::alertmanager::port: 9093
+homelab::alertmanager::local_host: 'alerts'
+homelab::alertmanager::group_wait: '30s'
+homelab::alertmanager::group_interval: '5m'
+homelab::alertmanager::critical_repeat: '24h'
+homelab::alertmanager::warning_repeat: '168h'
+homelab::alertmanager::info_repeat: '720h'
+homelab::alertmanager::pushover_enabled: ~
+homelab::alertmanager::pushover_user_key: ~
+homelab::alertmanager::pushover_api_token: ~
+homelab::alertmanager::pushover_min_severity: 'critical'
+homelab::alertmanager::pushover_priority: '1'
+homelab::alertmanager::pushover_retry: '5m'
+homelab::alertmanager::pushover_expire: '1h'
+homelab::alertmanager::pushover_sound: 'siren'
+homelab::alertmanager::pushover_send_resolved: true

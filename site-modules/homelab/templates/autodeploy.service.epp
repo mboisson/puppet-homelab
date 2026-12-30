@@ -1,0 +1,14 @@
+<%- |
+  String[1] $sync_script,
+| -%>
+# Managed by Puppet (homelab::autodeploy)
+[Unit]
+Description=Pull and apply puppet-homelab configuration from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $sync_script %>
+StandardOutput=journal
+StandardError=journal

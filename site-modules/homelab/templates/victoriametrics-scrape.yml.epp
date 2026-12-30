@@ -1,0 +1,170 @@
+<%- |
+  String[1]             $scrape_interval,
+  Integer[1, 65535]     $vm_port,
+  Boolean               $vl_enabled,
+  Integer[1, 65535]     $vl_port,
+  Boolean               $am_enabled,
+  Integer[1, 65535]     $am_port,
+  Hash[String[1], Hash] $hubitat_instances,
+  Boolean               $node_exporter_enabled,
+  Integer[1, 65535]     $node_exporter_port,
+  Boolean               $blackbox_enabled,
+  Integer[1, 65535]     $blackbox_port,
+  Array[String[1]]      $blackbox_icmp_targets,
+  Array[String[1]]      $blackbox_icmp_warning_targets,
+  Array[String[1]]      $blackbox_http_targets,
+  Boolean               $dns_enabled,
+  Integer[1, 65535]     $dns_port,
+  Integer[1, 65535]     $dns_unbound_port,
+  Array[Hash]           $extra_scrape_configs,
+| -%>
+# Managed by Puppet (homelab::victoriametrics)
+global:
+  scrape_interval: <%= $scrape_interval %>
+
+scrape_configs:
+  - job_name: 'victoriametrics'
+    static_configs:
+      - targets: ['127.0.0.1:<%= $vm_port %>']
+<% if $vl_enabled { -%>
+
+  - job_name: 'victorialogs'
+    static_configs:
+      - targets: ['127.0.0.1:<%= $vl_port %>']
+<% } -%>
+<% if $am_enabled { -%>
+
+  - job_name: 'alertmanager'
+    static_configs:
+      - targets: ['127.0.0.1:<%= $am_port %>']
+<% } -%>
+
+<% $hubitat_instances.each |$name, $cfg| {
+     $job_name       = $cfg['job_name'] ? { undef => "hubitat_${name}", default => $cfg['job_name'] }
+     $inst_interval  = $cfg['scrape_interval']
+     $instance_label = $cfg['instance_label']
+-%>
+  - job_name: '<%= $job_name %>'
+<%   if $inst_interval != undef { -%>
+    scrape_interval: <%= $inst_interval %>
+<%   } -%>
+    static_configs:
+      - targets: ['127.0.0.1:<%= $cfg['port'] %>']
+<%   if $instance_label != undef { -%>
+    relabel_configs:
+      - target_label: instance
+        replacement: '<%= $instance_label %>'
+<%   } -%>
+<% } -%>
+<% if $node_exporter_enabled { -%>
+
+  - job_name: 'node_exporter'
+    static_configs:
+      - targets: ['127.0.0.1:<%= $node_exporter_port %>']
+<% } -%>
+<% if $blackbox_enabled and $blackbox_icmp_targets.length > 0 { -%>
+
+  - job_name: 'blackbox_icmp'
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets:
+<%   $blackbox_icmp_targets.each |$target| { -%>
+          - '<%= $target %>'
+<%   } -%>
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: '127.0.0.1:<%= $blackbox_port %>'
+<% } -%>
+<% if $blackbox_enabled and $blackbox_icmp_warning_targets.length > 0 { -%>
+
+  - job_name: 'blackbox_icmp_warning'
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets:
+<%   $blackbox_icmp_warning_targets.each |$target| { -%>
+          - '<%= $target %>'
+<%   } -%>
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: '127.0.0.1:<%= $blackbox_port %>'
+<% } -%>
+<% if $blackbox_enabled and $blackbox_http_targets.length > 0 { -%>
+
+  - job_name: 'blackbox_http'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+<%   $blackbox_http_targets.each |$target| { -%>
+          - '<%= $target %>'
+<%   } -%>
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: '127.0.0.1:<%= $blackbox_port %>'
+<% } -%>
+<% if $blackbox_enabled and $dns_enabled { -%>
+
+  - job_name: 'blackbox_dns_local'
+    metrics_path: /probe
+    params:
+      module: [dns_local]
+    static_configs:
+      - targets:
+          - '127.0.0.1:<%= $dns_port %>'
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: '127.0.0.1:<%= $blackbox_port %>'
+
+  - job_name: 'blackbox_dns_recursive'
+    metrics_path: /probe
+    params:
+      module: [dns_recursive]
+    static_configs:
+      - targets:
+          - '127.0.0.1:<%= $dns_unbound_port %>'
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: '127.0.0.1:<%= $blackbox_port %>'
+<% } -%>
+<% $extra_scrape_configs.each |$job| {
+     $extra_targets = $job['targets'] ? { undef => [], default => $job['targets'] }
+-%>
+
+  - job_name: '<%= $job['job_name'] %>'
+<%   if $job['scrape_interval'] != undef { -%>
+    scrape_interval: <%= $job['scrape_interval'] %>
+<%   } -%>
+<%   if $job['metrics_path'] != undef { -%>
+    metrics_path: '<%= $job['metrics_path'] %>'
+<%   } -%>
+    static_configs:
+      - targets:
+<%   $extra_targets.each |$tgt| { -%>
+          - '<%= $tgt %>'
+<%   } -%>
+<% } -%>

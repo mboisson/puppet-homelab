@@ -1,0 +1,14 @@
+<%- |
+  String[1] $schedule,
+| -%>
+# Managed by Puppet (homelab::victorialogs)
+[Unit]
+Description=Weekly VictoriaLogs auto-update timer
+
+[Timer]
+OnCalendar=<%= $schedule %>
+Persistent=true
+RandomizedDelaySec=15m
+
+[Install]
+WantedBy=timers.target

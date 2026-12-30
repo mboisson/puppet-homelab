@@ -1,0 +1,13 @@
+<%- | Array[Hash] $devices | -%>
+# Managed by Puppet (homelab::bluetooth)
+# Keep USB Bluetooth adapters permanently awake (prevent 2s USB autosuspend
+# L2CAP frame drops and HCI command timeouts on persistent BLE links).
+
+# Standard USB Wireless Controller / Bluetooth Programming Interface (class e0/01/01)
+ACTION=="add|change|bind", SUBSYSTEM=="usb", ATTR{bDeviceClass}=="e0", ATTR{bDeviceSubClass}=="01", ATTR{bDeviceProtocol}=="01", ENV{ID_AUTOSUSPEND}="0", ATTR{power/control}="on"
+<% $devices.each |$dev| { -%>
+<%   if $dev['label'] { -%>
+# <%= $dev['label'] %>
+<%   } -%>
+ACTION=="add|change|bind", SUBSYSTEM=="usb", ATTR{idVendor}=="<%= $dev['vendor'].downcase %>", ATTR{idProduct}=="<%= $dev['product'].downcase %>", ENV{ID_AUTOSUSPEND}="0", ATTR{power/control}="on"
+<% } -%>

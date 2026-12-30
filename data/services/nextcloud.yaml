@@ -1,0 +1,29 @@
+---
+# Nextcloud — Private LAN file sync & CalDAV/CardDAV server (Apache + Postgres + Redis).
+homelab::nextcloud::image: 'nextcloud:35-apache'
+homelab::nextcloud::db_image: 'postgres:16-alpine'
+homelab::nextcloud::redis_image: 'redis:7-alpine'
+homelab::nextcloud::container_name: 'nextcloud'
+homelab::nextcloud::db_container_name: 'nextcloud-db'
+homelab::nextcloud::redis_container_name: 'nextcloud-redis'
+homelab::nextcloud::data_dir: '/var/lib/nextcloud'
+homelab::nextcloud::port: 8080
+homelab::nextcloud::local_host: 'cloud'
+homelab::nextcloud::memory_limit: '1g'
+homelab::nextcloud::db_memory_limit: '512m'
+homelab::nextcloud::redis_memory_limit: '192m'
+homelab::nextcloud::php_memory_limit: '512M'
+homelab::nextcloud::php_upload_limit: '2G'
+homelab::nextcloud::db_name: 'nextcloud'
+homelab::nextcloud::db_user: 'nextcloud'
+homelab::nextcloud::db_password: ~
+homelab::nextcloud::admin_user: 'admin'
+homelab::nextcloud::admin_password: ~
+homelab::nextcloud::default_phone_region: ~
+homelab::nextcloud::maintenance_window_utc: 1
+homelab::nextcloud::chunk_upload_mb: 50
+homelab::nextcloud::enable_smtp: true
+homelab::nextcloud::enable_totp_app: true
+homelab::nextcloud::backup_data: true
+homelab::nextcloud::auto_update: false
+homelab::nextcloud::auto_update_schedule: 'Sun *-*-* 04:45:00'

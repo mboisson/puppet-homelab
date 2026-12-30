@@ -1,0 +1,105 @@
+<%
+  require 'yaml'
+  effective_from = (@mail_from && !@mail_from.empty?) ? @mail_from : @smtp_user
+  smtp_ready = @smtp_host && !@smtp_host.empty? && effective_from && !effective_from.empty? && @mail_to && !@mail_to.empty?
+  pushover_ready = @effective_pushover_enabled &&
+                   @effective_pushover_user_key && !@effective_pushover_user_key.empty? && !@effective_pushover_user_key.include?('REPLACE_') &&
+                   @effective_pushover_api_token && !@effective_pushover_api_token.empty? && !@effective_pushover_api_token.include?('REPLACE_')
+
+  global_cfg = {
+    'resolve_timeout' => @resolve_timeout || '5m',
+  }
+  if smtp_ready
+    global_cfg['smtp_smarthost']   = "#{@smtp_host}:#{@smtp_port}"
+    global_cfg['smtp_from']        = effective_from
+    global_cfg['smtp_require_tls'] = @smtp_require_tls.nil? ? true : @smtp_require_tls
+    if @smtp_user && !@smtp_user.empty?
+      global_cfg['smtp_auth_username'] = @smtp_user
+    end
+    if @smtp_password && !@smtp_password.empty?
+      global_cfg['smtp_auth_password'] = @smtp_password
+    end
+  end
+
+  build_pushover_cfg = lambda do |firing_prio, send_resolved|
+    pcfg = {
+      'user_key'      => @effective_pushover_user_key,
+      'token'         => @effective_pushover_api_token,
+      'send_resolved' => send_resolved,
+      'priority'      => "{{ if eq .Status \"firing\" }}#{firing_prio}{{ else }}0{{ end }}",
+      'sound'         => (firing_prio == '1' || firing_prio == '2') ? @pushover_sound : 'pushover',
+      'url'           => @external_url,
+      'url_title'     => 'Open Alertmanager (Silence)',
+    }
+    if firing_prio == '2'
+      pcfg['retry']  = @pushover_retry
+      pcfg['expire'] = @pushover_expire
+    end
+    pcfg
+  end
+
+  receivers = [
+    { 'name' => 'null' },
+  ]
+
+  build_receiver = lambda do |name, include_email, email_resolved, include_pushover, pushover_prio, pushover_resolved|
+    r = { 'name' => name }
+    if include_email && smtp_ready
+      r['email_configs'] = [
+        {
+          'to'            => @mail_to,
+          'send_resolved' => email_resolved,
+        },
+      ]
+    end
+    if include_pushover && pushover_ready
+      r['pushover_configs'] = [
+        build_pushover_cfg.call(pushover_prio, pushover_resolved),
+      ]
+    end
+    return 'null' unless r.key?('email_configs') || r.key?('pushover_configs')
+    receivers << r
+    name
+  end
+
+  pushover_for_warning = pushover_ready && %w[warning all].include?(@pushover_min_severity)
+  pushover_for_info    = pushover_ready && (@pushover_min_severity == 'all')
+
+  critical_receiver = build_receiver.call('homelab-critical', true, true, true, @pushover_priority, @pushover_send_resolved)
+  warning_receiver  = build_receiver.call('homelab-warning',  true, true, pushover_for_warning, '0', @pushover_send_resolved)
+  info_receiver     = build_receiver.call('homelab-info',     true, false, pushover_for_info, '-1', false)
+
+  (@extra_receivers || []).each do |rcvr|
+    receivers << rcvr
+  end
+
+  routes = (@extra_routes || []) + [
+    {
+      'matchers'        => ['severity="warning"'],
+      'receiver'        => warning_receiver,
+      'repeat_interval' => @warning_repeat,
+    },
+    {
+      'matchers'        => ['severity="info"'],
+      'receiver'        => info_receiver,
+      'repeat_interval' => @info_repeat,
+    },
+  ]
+
+  config = {
+    'global'    => global_cfg,
+    'route'     => {
+      'receiver'        => critical_receiver,
+      'group_by'        => @group_by || ['alertname', 'category'],
+      'group_wait'      => @group_wait,
+      'group_interval'  => @group_interval,
+      'repeat_interval' => @critical_repeat,
+      'routes'          => routes,
+    },
+    'receivers' => receivers,
+  }
+  config['inhibit_rules'] = @inhibit_rules if @inhibit_rules && !@inhibit_rules.empty?
+  config['mute_time_intervals'] = @mute_time_intervals if @mute_time_intervals && !@mute_time_intervals.empty?
+-%>
+# Managed by Puppet (homelab::alertmanager)
+<%= YAML.dump(config) %>

@@ -1,0 +1,16 @@
+<%- |
+  String[1] $backup_script,
+| -%>
+# Managed by Puppet (homelab::backup)
+[Unit]
+Description=Weekly Restic repository integrity check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $backup_script %> --check
+Nice=10
+IOSchedulingClass=idle
+StandardOutput=journal
+StandardError=journal

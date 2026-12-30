@@ -1,0 +1,21 @@
+---
+# VictoriaLogs (bare-metal static binary + systemd; centralized structured logs).
+homelab::victorialogs::version: 'v1.57.0'
+homelab::victorialogs::bind_addr: '127.0.0.1'
+homelab::victorialogs::port: 9428
+homelab::victorialogs::local_host: 'logs'
+homelab::victorialogs::retention_period: '90d'
+homelab::victorialogs::data_dir: '/var/lib/victorialogs'
+homelab::victorialogs::auto_update: false
+homelab::victorialogs::auto_update_schedule: 'Sun *-*-* 03:15:00'
+homelab::victorialogs::enable_journald_upload: true
+homelab::victorialogs::enable_docker_logs: true
+homelab::victorialogs::docker_poll_interval: 15
+homelab::victorialogs::docker_exclude_containers: []
+homelab::victorialogs::enable_syslog_udp: false
+homelab::victorialogs::enable_syslog_tcp: false
+homelab::victorialogs::syslog_bind_addr: '0.0.0.0'
+homelab::victorialogs::syslog_port: 1514
+homelab::victorialogs::enable_hubitat_logs: false
+homelab::victorialogs::hubitat_instances: {}
+homelab::victorialogs::allowed_cidrs: []

@@ -1,0 +1,21 @@
+---
+# Daily health, reboot-required & available-update checker.
+# Configure SMTP credentials in your site config / secrets.eyaml.
+homelab::update_alerts::run_schedule: '*-*-* 08:00:00'
+homelab::update_alerts::remind_interval_days: 7
+homelab::update_alerts::health_remind_interval_days: 1
+homelab::update_alerts::disk_warn_percent: 85
+homelab::update_alerts::disk_paths:
+  - '/'
+homelab::update_alerts::check_smart: true
+homelab::update_alerts::check_fwupd: true
+homelab::update_alerts::remote_access_remind_days: 7
+homelab::update_alerts::domain_expiry_warn_days: 30
+homelab::update_alerts::key_expiry_warn_days: 30
+homelab::update_alerts::smtp_host: ~
+homelab::update_alerts::smtp_port: 587
+homelab::update_alerts::smtp_use_ssl: false
+homelab::update_alerts::smtp_user: ~
+homelab::update_alerts::smtp_password: ~
+homelab::update_alerts::mail_from: ~
+homelab::update_alerts::mail_to: ~

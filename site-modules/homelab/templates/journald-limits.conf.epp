@@ -1,0 +1,7 @@
+<%- |
+  String[1] $journal_max_use,
+| -%>
+# Managed by Puppet (homelab::hardening)
+[Journal]
+SystemMaxUse=<%= $journal_max_use %>
+Compress=yes

@@ -1,0 +1,9 @@
+<%- require 'json' -%>
+<%= JSON.pretty_generate({
+  'live-restore' => @live_restore,
+  'log-driver'   => 'json-file',
+  'log-opts'     => {
+    'max-size' => @log_max_size,
+    'max-file' => @log_max_file,
+  },
+}) %>

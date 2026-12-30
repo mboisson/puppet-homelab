@@ -1,0 +1,4 @@
+---
+# Cloudflare Tunnel (cloudflared) — active only when homelab::remote_access is true.
+# Set homelab::cloudflared::tunnel_token encrypted in secrets.eyaml.
+homelab::cloudflared::tunnel_token: ~

@@ -1,0 +1,25 @@
+<%- |
+  String[1]         $image,
+  String[1]         $container_name,
+  Integer[1, 65535] $port,
+  String[1]         $timezone,
+  String[1]         $memory_limit,
+| -%>
+# Managed by Puppet (homelab::lan_speedtest)
+services:
+  openspeedtest:
+    image: <%= $image %>
+    container_name: <%= $container_name %>
+    restart: unless-stopped
+    mem_limit: <%= $memory_limit %>
+    pids_limit: 128
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - TZ=<%= $timezone %>
+    ports:
+      - "127.0.0.1:<%= $port %>:3000"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro

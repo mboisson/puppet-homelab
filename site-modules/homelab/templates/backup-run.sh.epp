@@ -1,0 +1,610 @@
+<%- |
+  String[1]             $config_dir,
+  String[1]             $staging_dir,
+  String[1]             $status_file,
+  String[1]             $heartbeat_env,
+  String[1]             $hubitat_script,
+  Boolean               $router_enabled,
+  String[1]             $router_backup_script,
+  Integer[1, 65535]     $vm_port,
+  String[1]             $vm_data_dir,
+  Hash[String[1], Hash] $ha_instances,
+  Boolean               $scrypted_enabled,
+  String[1]             $scrypted_container,
+  String[1]             $scrypted_data_dir,
+  Boolean               $homebox_enabled,
+  String[1]             $homebox_data_dir,
+  Boolean               $wallos_enabled,
+  String[1]             $wallos_data_dir,
+  Boolean               $nextcloud_enabled,
+  String[1]             $nextcloud_container,
+  String[1]             $nextcloud_db_container,
+  String[1]             $nextcloud_db_name,
+  String[1]             $nextcloud_db_user,
+  String[1]             $nextcloud_data_dir,
+  Boolean               $nextcloud_backup_data,
+  Array[String[1]]      $target_names,
+  String[1]             $check_read_subset,
+| -%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Managed by Puppet (homelab::backup)
+# Takes consistent zero-downtime snapshots of VictoriaMetrics, Home Assistant,
+# and Grafana, then uploads to each enabled Restic target (e.g. cloudflare_r2,
+# local_lan) and prunes old snapshots according to retention policy.
+#
+# Usage:
+#   homelab-backup                         # run backup to all enabled targets
+#   homelab-backup --target <name>         # run backup to one target only
+#   homelab-backup --check                 # verify integrity across targets
+#   homelab-backup --verify-restore        # restore DBs to /tmp & PRAGMA quick_check
+#   homelab-backup --snapshots             # list snapshots across targets
+
+CONFIG_DIR="<%= $config_dir %>"
+STAGING_DIR="<%= $staging_dir %>"
+STATUS_FILE="<%= $status_file %>"
+HEARTBEAT_ENV="<%= $heartbeat_env %>"
+HUBITAT_SCRIPT="<%= $hubitat_script %>"
+<% if $router_enabled { -%>
+ROUTER_BACKUP_SCRIPT="<%= $router_backup_script %>"
+<% } -%>
+VM_PORT="<%= $vm_port %>"
+VM_DATA_DIR="<%= $vm_data_dir %>"
+CHECK_SUBSET="<%= $check_read_subset %>"
+LOCK_FILE="/run/lock/homelab-backup.lock"
+ALL_TARGETS=(<% $target_names.each |$t| { %>"<%= $t %>" <% } %>)
+
+MODE="backup"
+ONLY_TARGET=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --check)          MODE="check"; shift ;;
+    --verify-restore) MODE="verify_restore"; shift ;;
+    --snapshots)      MODE="snapshots"; shift ;;
+    --target)
+      if [[ $# -lt 2 || ! "$2" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        echo "Invalid --target name: ${2:-<missing>}" >&2
+        exit 2
+      fi
+      ONLY_TARGET="$2"
+      shift 2
+      ;;
+    *)                echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+exec 9>"${LOCK_FILE}"
+if ! flock -w 3600 9; then
+  echo "ERROR: Timed out waiting for another homelab-backup run to finish." >&2
+  exit 1
+fi
+
+if [[ -n "${ONLY_TARGET}" ]]; then
+  TARGETS=("${ONLY_TARGET}")
+else
+  TARGETS=("${ALL_TARGETS[@]}")
+fi
+
+if [[ ${#TARGETS[@]} -eq 0 ]]; then
+  echo "No backup targets enabled; nothing to do."
+  exit 0
+fi
+
+VM_SNAPSHOT=""
+SCRYPTED_STOPPED=0
+<% if $nextcloud_enabled { -%>
+NEXTCLOUD_MAINTENANCE=0
+<% } -%>
+TMP_RESTORE=""
+STATS_FILE=""
+BACKUP_STARTED=0
+BACKUP_COMPLETED=0
+BACKUP_HEARTBEAT_URL=""
+# Invoked indirectly via `trap cleanup EXIT` below.
+# shellcheck disable=SC2317
+cleanup() {
+  local exit_code=$?
+<% if $nextcloud_enabled { -%>
+  if [[ "${NEXTCLOUD_MAINTENANCE}" -eq 1 ]]; then
+    /usr/bin/docker exec -u www-data "<%= $nextcloud_container %>" php /var/www/html/occ maintenance:mode --off >/dev/null 2>&1 || true
+  fi
+<% } -%>
+  if [[ "${SCRYPTED_STOPPED}" -eq 1 ]]; then
+    /usr/bin/docker start "<%= $scrypted_container %>" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${VM_SNAPSHOT}" ]]; then
+    curl -fsS -m 15 -X POST "http://127.0.0.1:${VM_PORT}/snapshot/delete?snapshot=${VM_SNAPSHOT}" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${TMP_RESTORE}" && -d "${TMP_RESTORE}" ]]; then
+    rm -rf "${TMP_RESTORE}"
+  fi
+  if [[ -n "${STATS_FILE}" && -f "${STATS_FILE}" ]]; then
+    rm -f "${STATS_FILE}"
+  fi
+  rm -rf "${STAGING_DIR:?}"/*
+  if [[ "${MODE}" == "backup" && "${BACKUP_STARTED}" -eq 1 && "${BACKUP_COMPLETED}" -eq 0 && "${exit_code}" -ne 0 ]]; then
+    for t in "${TARGETS[@]}"; do
+      update_status "${t}" "false" "staging failed before upload (exit ${exit_code}; check journalctl -u homelab-backup)" || true
+    done
+    if [[ -n "${BACKUP_HEARTBEAT_URL}" && -z "${ONLY_TARGET}" ]]; then
+      /usr/bin/curl -fsS -m 10 --retry 3 "${BACKUP_HEARTBEAT_URL}/fail" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+trap cleanup EXIT
+
+update_status() {
+  local target="$1"
+  local ok="$2"
+  local err_msg="${3:-}"
+  local field_prefix="${4:-last}"
+  local repo_bytes="${5:-}"
+  local snap_count="${6:-}"
+  python3 - "${STATUS_FILE}" "${target}" "${ok}" "${err_msg}" "${field_prefix}" "${repo_bytes}" "${snap_count}" <<'PY'
+import fcntl, json, os, pathlib, sys, tempfile, time
+path = pathlib.Path(sys.argv[1])
+target, ok, err_msg, prefix = sys.argv[2], sys.argv[3] == "true", sys.argv[4], sys.argv[5]
+repo_bytes_raw, snap_count_raw = sys.argv[6], sys.argv[7]
+path.parent.mkdir(parents=True, exist_ok=True)
+lock_path = path.parent / ".status.lock"
+with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+    data = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    now = time.time()
+    entry = data.get(target) or {}
+    if prefix == "drill":
+        entry["last_drill_ts"] = now
+        entry["last_drill_ok"] = ok
+        entry["last_drill_error"] = "" if ok else err_msg
+    else:
+        entry["last_run_ts"] = now
+        entry["last_ok"] = ok
+        if ok:
+            entry["last_success_ts"] = now
+            entry["last_error"] = ""
+        else:
+            entry["last_error"] = err_msg
+        if repo_bytes_raw.isdigit():
+            entry["repo_size_bytes"] = int(repo_bytes_raw)
+        if snap_count_raw.isdigit():
+            entry["snapshot_count"] = int(snap_count_raw)
+    data[target] = entry
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".status.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp_fh:
+            tmp_fh.write(json.dumps(data, indent=2))
+            tmp_fh.flush()
+            os.fsync(tmp_fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+    # Export Prometheus textfile metrics for VictoriaMetrics / Grafana if node_exporter dir exists
+    prom_dir = pathlib.Path("/var/lib/prometheus/node-exporter")
+    if prom_dir.is_dir():
+        lines = [
+            "# HELP homelab_backup_ok Whether the latest backup run succeeded (1=ok, 0=failed).",
+            "# TYPE homelab_backup_ok gauge",
+            "# HELP homelab_backup_last_success_timestamp Unix timestamp of last successful backup.",
+            "# TYPE homelab_backup_last_success_timestamp gauge",
+            "# HELP homelab_backup_repo_bytes Deduplicated Restic repository raw size in bytes.",
+            "# TYPE homelab_backup_repo_bytes gauge",
+            "# HELP homelab_backup_snapshots_total Number of retained homelab snapshots in the repository.",
+            "# TYPE homelab_backup_snapshots_total gauge",
+            "# HELP homelab_backup_drill_ok Whether the latest monthly restore drill passed (1=ok, 0=failed).",
+            "# TYPE homelab_backup_drill_ok gauge",
+        ]
+        for tname, tentry in sorted(data.items()):
+            if tname in ("hubitat", "router") or not isinstance(tentry, dict):
+                continue
+            safe_t = tname.replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'homelab_backup_ok{{target="{safe_t}"}} {1 if tentry.get("last_ok") else 0}')
+            if tentry.get("last_success_ts"):
+                lines.append(f'homelab_backup_last_success_timestamp{{target="{safe_t}"}} {float(tentry["last_success_ts"]):.0f}')
+            if isinstance(tentry.get("repo_size_bytes"), int):
+                lines.append(f'homelab_backup_repo_bytes{{target="{safe_t}"}} {tentry["repo_size_bytes"]}')
+            if isinstance(tentry.get("snapshot_count"), int):
+                lines.append(f'homelab_backup_snapshots_total{{target="{safe_t}"}} {tentry["snapshot_count"]}')
+            if "last_drill_ok" in tentry:
+                lines.append(f'homelab_backup_drill_ok{{target="{safe_t}"}} {1 if tentry.get("last_drill_ok") else 0}')
+        try:
+            pfd, ptmp = tempfile.mkstemp(dir=str(prom_dir), prefix=".homelab_backup.", suffix=".tmp")
+            with os.fdopen(pfd, "w", encoding="utf-8") as pfh:
+                pfh.write("\n".join(lines) + "\n")
+                pfh.flush()
+            os.chmod(ptmp, 0o644)
+            os.replace(ptmp, prom_dir / "homelab_backup.prom")
+        except OSError:
+            pass
+PY
+}
+
+load_target_env() {
+  local target="$1"
+  local env_file="${CONFIG_DIR}/${target}.env"
+  unset RESTIC_REPOSITORY RESTIC_PASSWORD KEEP_DAILY KEEP_WEEKLY KEEP_MONTHLY KEEP_YEARLY SFTP_KEY_FILE SFTP_KNOWN_HOSTS AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
+  if [[ ! -r "${env_file}" ]]; then
+    echo "ERROR: Target env file not found: ${env_file}" >&2
+    return 1
+  fi
+  # shellcheck source=/dev/null
+  source "${env_file}"
+  if [[ -z "${RESTIC_REPOSITORY:-}" || -z "${RESTIC_PASSWORD:-}" ]]; then
+    echo "ERROR: Target '${target}' missing RESTIC_REPOSITORY or RESTIC_PASSWORD." >&2
+    return 1
+  fi
+  if [[ "${RESTIC_REPOSITORY}" == *".r2.cloudflarestorage.com"* && -z "${AWS_DEFAULT_REGION:-}" ]]; then
+    export AWS_DEFAULT_REGION="auto"
+  fi
+  export RESTIC_REPOSITORY RESTIC_PASSWORD
+}
+
+restic_cmd() {
+  local extra_opts=()
+  if [[ "${RESTIC_REPOSITORY:-}" == sftp:* || -n "${SFTP_KEY_FILE:-}" || -n "${SFTP_KNOWN_HOSTS:-}" ]]; then
+    local ssh_opts="-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3"
+    if [[ -n "${SFTP_KEY_FILE:-}" ]]; then
+      ssh_opts="${ssh_opts} -i '${SFTP_KEY_FILE}' -o IdentitiesOnly=yes"
+    fi
+    if [[ -n "${SFTP_KNOWN_HOSTS:-}" ]]; then
+      ssh_opts="${ssh_opts} -o UserKnownHostsFile='${SFTP_KNOWN_HOSTS}' -o StrictHostKeyChecking=yes"
+    else
+      ssh_opts="${ssh_opts} -o StrictHostKeyChecking=accept-new"
+    fi
+    extra_opts+=(-o "sftp.args=${ssh_opts}")
+  fi
+  /usr/bin/restic "${extra_opts[@]}" "$@"
+}
+
+if [[ "${MODE}" == "snapshots" ]]; then
+  for target in "${TARGETS[@]}"; do
+    echo "=== Target: ${target} ==="
+    (
+      load_target_env "${target}" && restic_cmd snapshots
+    ) || true
+  done
+  exit 0
+fi
+
+if [[ "${MODE}" == "check" ]]; then
+  FAILED=0
+  for target in "${TARGETS[@]}"; do
+    echo "==> Checking Restic repository integrity for target: ${target}"
+    set +e
+    (
+      set -euo pipefail
+      load_target_env "${target}"
+      restic_cmd check --read-data-subset="${CHECK_SUBSET}"
+    )
+    rc=$?
+    set -e
+    if [[ "${rc}" -ne 0 ]]; then
+      echo "ERROR: Restic integrity check failed for target: ${target}" >&2
+      update_status "${target}" "false" "integrity check failed"
+      FAILED=1
+    fi
+  done
+  exit "${FAILED}"
+fi
+
+if [[ "${MODE}" == "verify_restore" ]]; then
+  FAILED=0
+  for target in "${TARGETS[@]}"; do
+    echo "==> Running restore-drill verification for target: ${target}"
+    TMP_RESTORE="$(mktemp -d /tmp/homelab-restore-drill-XXXXXX)"
+    set +e
+    (
+      set -euo pipefail
+      load_target_env "${target}"
+
+      # 1. Restore staged SQLite databases (Home Assistant x2, Grafana, optional services) into /tmp
+      restic_cmd restore latest \
+        --tag homelab \
+        --target "${TMP_RESTORE}" \
+        --include "${STAGING_DIR}/homeassistant" \
+        --include "${STAGING_DIR}/grafana"<% if $homebox_enabled { %> \
+        --include "${STAGING_DIR}/homebox"<% } %><% if $wallos_enabled { %> \
+        --include "${STAGING_DIR}/wallos"<% } %><% if $nextcloud_enabled { %> \
+        --include "${STAGING_DIR}/nextcloud"<% } %>
+
+      # 2. Verify every restored SQLite database passes PRAGMA quick_check
+      mapfile -t DB_FILES < <(find "${TMP_RESTORE}" -type f -name '*.db' | sort)
+      if [[ ${#DB_FILES[@]} -eq 0 ]]; then
+        echo "ERROR: No SQLite .db files found in restored snapshot for '${target}'" >&2
+        exit 1
+      fi
+      for db in "${DB_FILES[@]}"; do
+        res="$(/usr/bin/sqlite3 "${db}" 'PRAGMA quick_check;')"
+        if [[ "${res}" != "ok" ]]; then
+          echo "ERROR: SQLite PRAGMA quick_check failed on ${db}: ${res}" >&2
+          exit 1
+        fi
+        echo "  SQLite OK: ${db#"${TMP_RESTORE}"}"
+      done
+<% if $nextcloud_enabled { -%>
+
+      # 2b. Verify restored Nextcloud PostgreSQL SQL dump is complete
+      nc_dump="${TMP_RESTORE}${STAGING_DIR}/nextcloud/nextcloud.sql"
+      if [[ -f "${nc_dump}" ]]; then
+        if ! grep -q "PostgreSQL database dump complete" "${nc_dump}"; then
+          echo "ERROR: Nextcloud PostgreSQL dump appears truncated: ${nc_dump}" >&2
+          exit 1
+        fi
+        echo "  PostgreSQL OK: ${nc_dump#"${TMP_RESTORE}"}"
+      fi
+<% } -%>
+
+      # 3. Verify VictoriaMetrics snapshot tree is present and non-empty in latest snapshot
+      vm_files="$(restic_cmd ls --quiet --tag homelab latest "${STAGING_DIR}/victoriametrics" | wc -l)"
+      if [[ "${vm_files}" -lt 2 ]]; then
+        echo "ERROR: VictoriaMetrics snapshot tree missing/empty in latest snapshot for '${target}'" >&2
+        exit 1
+      fi
+      echo "  VictoriaMetrics snapshot tree OK (${vm_files} entries)"
+    )
+    rc=$?
+    set -e
+    if [[ "${rc}" -ne 0 ]]; then
+      echo "ERROR: Restore drill failed for target: ${target}" >&2
+      update_status "${target}" "false" "SQLite/snapshot restore drill failed (check journalctl -u homelab-backup-verify)" "drill"
+      FAILED=1
+    else
+      echo "==> Restore drill passed for target: ${target}"
+      update_status "${target}" "true" "" "drill"
+    fi
+    rm -rf "${TMP_RESTORE}"
+    TMP_RESTORE=""
+  done
+  exit "${FAILED}"
+fi
+
+# ---------------------------------------------------------------------------
+# Optional external dead-man's-switch heartbeat (e.g. Healthchecks.io)
+# ---------------------------------------------------------------------------
+BACKUP_STARTED=1
+if [[ -r "${HEARTBEAT_ENV}" ]]; then
+  # shellcheck source=/dev/null
+  source "${HEARTBEAT_ENV}"
+fi
+if [[ -n "${BACKUP_HEARTBEAT_URL}" && -z "${ONLY_TARGET}" ]]; then
+  /usr/bin/curl -fsS -m 10 "${BACKUP_HEARTBEAT_URL}/start" >/dev/null 2>&1 || true
+fi
+
+# ---------------------------------------------------------------------------
+# Stage consistent zero-downtime snapshots once for all targets
+# ---------------------------------------------------------------------------
+rm -rf "${STAGING_DIR:?}"/*
+mkdir -p "${STAGING_DIR}/homeassistant" "${STAGING_DIR}/grafana"
+
+BACKUP_PATHS=("${STAGING_DIR}")
+
+# 1. VictoriaMetrics instant hardlink snapshot into a stable staging path
+#    (zero extra space on same FS; keeps Restic parent cache & forget grouping stable)
+if systemctl is-active --quiet victoriametrics; then
+  VM_RESP="$(curl -fsS -X POST "http://127.0.0.1:${VM_PORT}/snapshot/create")"
+  VM_SNAPSHOT="$(echo "${VM_RESP}" | jq -r '.snapshot // empty')"
+  if [[ -z "${VM_SNAPSHOT}" ]]; then
+    echo "ERROR: Failed to create VictoriaMetrics snapshot: ${VM_RESP}" >&2
+    exit 1
+  fi
+  echo "==> Created VictoriaMetrics snapshot: ${VM_SNAPSHOT}"
+  cp -al "${VM_DATA_DIR}/snapshots/${VM_SNAPSHOT}" "${STAGING_DIR}/victoriametrics" 2>/dev/null \
+    || { rm -rf "${STAGING_DIR}/victoriametrics"; cp -a "${VM_DATA_DIR}/snapshots/${VM_SNAPSHOT}" "${STAGING_DIR}/victoriametrics"; }
+fi
+
+# 2. Home Assistant configs + online SQLite backups
+<% $ha_instances.each |$name, $cfg| { -%>
+if [[ -d "<%= $cfg['config_dir'] %>" ]]; then
+  mkdir -p "${STAGING_DIR}/homeassistant/<%= $name %>"
+  if [[ -f "<%= $cfg['config_dir'] %>/home-assistant_v2.db" ]]; then
+    /usr/bin/sqlite3 "<%= $cfg['config_dir'] %>/home-assistant_v2.db" ".timeout 30000" ".backup '${STAGING_DIR}/homeassistant/<%= $name %>/home-assistant_v2.db'"
+  fi
+  BACKUP_PATHS+=("<%= $cfg['config_dir'] %>")
+fi
+<% } -%>
+
+# 3. Grafana online SQLite backup
+if [[ -f "/var/lib/grafana/grafana.db" ]]; then
+  /usr/bin/sqlite3 "/var/lib/grafana/grafana.db" ".timeout 30000" ".backup '${STAGING_DIR}/grafana/grafana.db'"
+fi
+
+# 4. Hubitat Elevation hub local database backups (.lzf)
+#    Non-fatal if a remote hub over OpenVPN is temporarily unreachable so local
+#    VictoriaMetrics / Home Assistant / Grafana backups still complete.
+if [[ -x "${HUBITAT_SCRIPT}" ]]; then
+  if ! "${HUBITAT_SCRIPT}" "${STAGING_DIR}/hubitat"; then
+    echo "WARNING: One or more Hubitat hub backups failed; continuing with remaining staged data." >&2
+  fi
+fi
+<% if $router_enabled { -%>
+
+# 4b. ASUS router config backup (nvram.cfg, nvram-show.txt, /jffs, dhcp leases)
+#     Non-fatal if router SSH key isn't provisioned yet or router is briefly unreachable.
+if [[ -x "${ROUTER_BACKUP_SCRIPT}" ]]; then
+  if ! "${ROUTER_BACKUP_SCRIPT}" "${STAGING_DIR}/router"; then
+    echo "WARNING: ASUS router backup failed; continuing with remaining staged data." >&2
+  fi
+fi
+<% } -%>
+
+# 5. AdGuard Home runtime config (preserves ad-hoc UI allowlists, rules & clients)
+if [[ -f "/etc/adguardhome/AdGuardHome.yaml" ]]; then
+  mkdir -p "${STAGING_DIR}/adguardhome"
+  install -m 0600 "/etc/adguardhome/AdGuardHome.yaml" "${STAGING_DIR}/adguardhome/AdGuardHome.yaml"
+fi
+<% if $scrypted_enabled { -%>
+
+# 6. Scrypted LevelDB settings & HomeKit pairings (brief consistent stop window)
+if [[ -d "<%= $scrypted_data_dir %>" ]]; then
+  mkdir -p "${STAGING_DIR}/scrypted"
+  if /usr/bin/docker ps --filter "name=^/<%= $scrypted_container %>$" --filter 'status=running' --format '{{.Names}}' | /usr/bin/grep -qx "<%= $scrypted_container %>"; then
+    /usr/bin/docker stop -t 15 "<%= $scrypted_container %>" >/dev/null
+    SCRYPTED_STOPPED=1
+  fi
+  /usr/bin/rsync -a \
+    --exclude='plugins/' \
+    --exclude='node_modules/' \
+    --exclude='python*/' \
+    --exclude='.cache/' \
+    --exclude='*.log' \
+    "<%= $scrypted_data_dir %>/" "${STAGING_DIR}/scrypted/"
+  if [[ "${SCRYPTED_STOPPED}" -eq 1 ]]; then
+    /usr/bin/docker start "<%= $scrypted_container %>" >/dev/null
+    SCRYPTED_STOPPED=0
+  fi
+fi
+<% } -%>
+<% if $homebox_enabled { -%>
+
+# 7. Homebox online SQLite backup + uploaded receipts/warranties
+if [[ -d "<%= $homebox_data_dir %>" ]]; then
+  mkdir -p "${STAGING_DIR}/homebox"
+  if [[ -f "<%= $homebox_data_dir %>/homebox.db" ]]; then
+    /usr/bin/sqlite3 "<%= $homebox_data_dir %>/homebox.db" ".timeout 30000" ".backup '${STAGING_DIR}/homebox/homebox.db'"
+  fi
+  BACKUP_PATHS+=("<%= $homebox_data_dir %>")
+fi
+<% } -%>
+<% if $wallos_enabled { -%>
+
+# 8. Wallos online SQLite backup + custom uploaded subscription logos
+if [[ -d "<%= $wallos_data_dir %>" ]]; then
+  mkdir -p "${STAGING_DIR}/wallos"
+  if [[ -f "<%= $wallos_data_dir %>/db/wallos.db" ]]; then
+    /usr/bin/sqlite3 "<%= $wallos_data_dir %>/db/wallos.db" ".timeout 30000" ".backup '${STAGING_DIR}/wallos/wallos.db'"
+  fi
+  if [[ -d "<%= $wallos_data_dir %>/logos" ]]; then
+    BACKUP_PATHS+=("<%= $wallos_data_dir %>/logos")
+  fi
+fi
+<% } -%>
+<% if $nextcloud_enabled { -%>
+
+# 9. Nextcloud consistent PostgreSQL pg_dump + config.php + user files
+if [[ -d "<%= $nextcloud_data_dir %>" ]]; then
+  mkdir -p "${STAGING_DIR}/nextcloud"
+  if /usr/bin/docker ps --filter "name=^/<%= $nextcloud_container %>$" --filter 'status=running' --format '{{.Names}}' | /usr/bin/grep -qx "<%= $nextcloud_container %>"; then
+    if /usr/bin/docker exec -u www-data "<%= $nextcloud_container %>" php /var/www/html/occ maintenance:mode --on >/dev/null 2>&1; then
+      NEXTCLOUD_MAINTENANCE=1
+    fi
+  fi
+  if /usr/bin/docker ps --filter "name=^/<%= $nextcloud_db_container %>$" --filter 'status=running' --format '{{.Names}}' | /usr/bin/grep -qx "<%= $nextcloud_db_container %>"; then
+    /usr/bin/docker exec "<%= $nextcloud_db_container %>" pg_dump -U "<%= $nextcloud_db_user %>" -d "<%= $nextcloud_db_name %>" > "${STAGING_DIR}/nextcloud/nextcloud.sql"
+  fi
+  if [[ -f "<%= $nextcloud_data_dir %>/html/config/config.php" ]]; then
+    install -m 0600 "<%= $nextcloud_data_dir %>/html/config/config.php" "${STAGING_DIR}/nextcloud/config.php"
+  fi
+  if [[ "${NEXTCLOUD_MAINTENANCE}" -eq 1 ]]; then
+    /usr/bin/docker exec -u www-data "<%= $nextcloud_container %>" php /var/www/html/occ maintenance:mode --off >/dev/null 2>&1 || true
+    NEXTCLOUD_MAINTENANCE=0
+  fi
+<%   if $nextcloud_backup_data { -%>
+  if [[ -d "<%= $nextcloud_data_dir %>/data" ]]; then
+    BACKUP_PATHS+=("<%= $nextcloud_data_dir %>/data")
+  fi
+<%   } -%>
+fi
+<% } -%>
+
+# ---------------------------------------------------------------------------
+# Upload to each enabled target independently so one outage never blocks others
+# ---------------------------------------------------------------------------
+FAILED=0
+for target in "${TARGETS[@]}"; do
+  echo "==> Backing up to target: ${target}"
+  STATS_FILE="$(mktemp /tmp/homelab-backup-stats-XXXXXX)"
+  set +e
+  (
+    set -euo pipefail
+    load_target_env "${target}"
+
+    set +e
+    cat_err="$(restic_cmd cat config 2>&1 >/dev/null)"
+    cat_rc=$?
+    set -e
+    if [[ "${cat_rc}" -eq 10 ]]; then
+      if [[ "${RESTIC_REPOSITORY}" == /* && ! -d "$(dirname "${RESTIC_REPOSITORY}")" ]]; then
+        echo "ERROR: Parent directory for local repo '${RESTIC_REPOSITORY}' is missing (drive unmounted?)." >&2
+        exit 1
+      fi
+      echo "Initializing new Restic repository for target '${target}'..."
+      restic_cmd init
+    elif [[ "${cat_rc}" -ne 0 ]]; then
+      echo "ERROR: Restic repo check failed for '${target}' (exit ${cat_rc}): ${cat_err}" >&2
+      exit "${cat_rc}"
+    fi
+
+    restic_cmd backup \
+      --tag homelab \
+<% $ha_instances.each |$name, $cfg| { -%>
+      --exclude '<%= $cfg['config_dir'] %>/home-assistant_v2.db' \
+      --exclude '<%= $cfg['config_dir'] %>/home-assistant_v2.db-wal' \
+      --exclude '<%= $cfg['config_dir'] %>/home-assistant_v2.db-shm' \
+      --exclude '<%= $cfg['config_dir'] %>/home-assistant.log*' \
+      --exclude '<%= $cfg['config_dir'] %>/tts' \
+<% } -%>
+<% if $homebox_enabled { -%>
+      --exclude '<%= $homebox_data_dir %>/homebox.db' \
+      --exclude '<%= $homebox_data_dir %>/homebox.db-wal' \
+      --exclude '<%= $homebox_data_dir %>/homebox.db-shm' \
+<% } -%>
+<% if $nextcloud_enabled and $nextcloud_backup_data { -%>
+      --exclude '<%= $nextcloud_data_dir %>/data/nextcloud.log*' \
+      --exclude '<%= $nextcloud_data_dir %>/data/updater-*' \
+      --exclude '<%= $nextcloud_data_dir %>/data/appdata_*/preview' \
+<% } -%>
+      --exclude '__pycache__' \
+      "${BACKUP_PATHS[@]}"
+
+    restic_cmd forget \
+      --tag homelab \
+      --group-by host,tags \
+      --prune \
+      --keep-daily "${KEEP_DAILY:-7}" \
+      --keep-weekly "${KEEP_WEEKLY:-4}" \
+      --keep-monthly "${KEEP_MONTHLY:-12}" \
+      --keep-yearly "${KEEP_YEARLY:-3}"
+
+    # Non-fatal repo size & snapshot count stats for Prometheus/Grafana tracking
+    repo_bytes="$(restic_cmd stats --mode raw-data --json 2>/dev/null | jq -r '.total_size // empty' || true)"
+    snap_count="$(restic_cmd snapshots --tag homelab --json 2>/dev/null | jq -r 'length // empty' || true)"
+    printf '%s %s\n' "${repo_bytes:-}" "${snap_count:-}" > "${STATS_FILE}"
+  )
+  rc=$?
+  set -e
+  REPO_BYTES=""
+  SNAP_COUNT=""
+  if [[ -r "${STATS_FILE}" ]]; then
+    read -r REPO_BYTES SNAP_COUNT < "${STATS_FILE}" || true
+  fi
+  rm -f "${STATS_FILE}"
+  if [[ "${rc}" -ne 0 ]]; then
+    echo "ERROR: Backup failed for target: ${target} (exit ${rc})" >&2
+    update_status "${target}" "false" "backup run failed (exit ${rc}; check journalctl -u homelab-backup)"
+    FAILED=1
+  else
+    echo "==> Backup succeeded for target: ${target} (repo_bytes=${REPO_BYTES:-n/a}, snapshots=${SNAP_COUNT:-n/a})"
+    update_status "${target}" "true" "" "last" "${REPO_BYTES}" "${SNAP_COUNT}"
+  fi
+done
+BACKUP_COMPLETED=1
+
+if [[ -n "${BACKUP_HEARTBEAT_URL}" && -z "${ONLY_TARGET}" ]]; then
+  if [[ "${FAILED}" -eq 0 ]]; then
+    /usr/bin/curl -fsS -m 10 --retry 3 "${BACKUP_HEARTBEAT_URL}" >/dev/null 2>&1 || true
+  else
+    /usr/bin/curl -fsS -m 10 --retry 3 "${BACKUP_HEARTBEAT_URL}/fail" >/dev/null 2>&1 || true
+  fi
+fi
+
+exit "${FAILED}"

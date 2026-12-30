@@ -1,0 +1,21 @@
+---
+# Bluetooth stack, USB dongle power-management hardening, and SHA-256 verified
+# firmware patches. Enable via homelab::enable_bluetooth: true.
+#
+# Broadcom BCM20702A1 (0a5c:21e8 — e.g., Plugable USB-BT4LE / ASUS USB-BT400,
+# the most commonly recommended Home Assistant BLE USB dongle) is pre-configured
+# here so it works out of the box when homelab::enable_bluetooth is enabled.
+homelab::bluetooth::disable_autosuspend: true
+homelab::bluetooth::usb_no_autosuspend_devices:
+  - vendor: '0a5c'
+    product: '21e8'
+    label: 'Broadcom BCM20702A1 Bluetooth 4.0'
+homelab::bluetooth::disabled_adapters: []
+homelab::bluetooth::firmware_files:
+  'brcm/BCM20702A1-0a5c-21e8.hcd':
+    url: 'https://raw.githubusercontent.com/winterheart/broadcom-bt-firmware/ddb24edc5169d064af3f405d6307aa4661a2cc52/brcm/BCM20702A1-0a5c-21e8.hcd'
+    sha256: '521d4297ffb1f055e600abeb3ce7a2062956ec158af38cc361da68d6136b1e4f'
+    github_repo: 'winterheart/broadcom-bt-firmware'
+    github_branch: 'master'
+    github_path: 'brcm/BCM20702A1-0a5c-21e8.hcd'
+    commit: 'ddb24edc5169d064af3f405d6307aa4661a2cc52'

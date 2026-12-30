@@ -1,0 +1,10 @@
+<%- | Array[Hash] $adapters | -%>
+# Managed by Puppet (homelab::bluetooth)
+# Disable unwanted Bluetooth adapters (e.g., onboard Intel AX201 when using an
+# external Broadcom dongle) by deauthorizing their internal USB HCI interface.
+<% $adapters.each |$dev| { -%>
+<%   if $dev['label'] { -%>
+# <%= $dev['label'] %>
+<%   } -%>
+ACTION=="add|change|bind", SUBSYSTEM=="usb", ATTR{idVendor}=="<%= $dev['vendor'].downcase %>", ATTR{idProduct}=="<%= $dev['product'].downcase %>", ATTR{authorized}="0"
+<% } -%>

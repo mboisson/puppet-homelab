@@ -1,0 +1,9 @@
+<%- |
+  Array[String[1]] $trusted_proxies,
+| -%>
+# Managed by Puppet (homelab::homeassistant)
+use_x_forwarded_for: true
+trusted_proxies:
+<% $trusted_proxies.each |$proxy| { -%>
+  - <%= $proxy %>
+<% } -%>

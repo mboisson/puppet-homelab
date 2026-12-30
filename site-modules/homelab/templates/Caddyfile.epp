@@ -1,0 +1,300 @@
+<%- |
+  Integer[1, 65535]          $http_port,
+  Integer[1, 65535]          $https_port,
+  Boolean                    $local_tls_active,
+  String[1]                         $tls_cert_path,
+  String[1]                         $tls_key_path,
+  String[1]                         $local_scheme,
+  String[1]                         $lan_cidr,
+  Hash[String[1], Array[String[1]]] $local_vhost_extra_allowed_cidrs,
+  Array[String[1]]                  $trusted_proxies,
+  Hash[String[1], Hash]      $vhosts,
+  Hash[String[1], Hash]      $optional_local_vhosts,
+  Boolean                    $remote_access,
+  Boolean                    $local_access,
+  String[1]                  $local_domain,
+  Boolean                    $portal_enabled,
+  String[1]                  $portal_host,
+  Boolean                    $portal_remote_enabled,
+  String[1]                  $portal_public_host,
+  Hash[String[1], String[1]] $portal_basic_auth,
+  String[1]                  $portal_root,
+  Integer[1, 65535]          $vm_port,
+  Boolean                    $am_enabled,
+  String[1]                  $am_host,
+  Integer[1, 65535]          $am_port,
+| -%>
+# Managed by Puppet (homelab::caddy)
+# - Public *.<domain> vhosts are active when homelab::remote_access is true
+#   (TLS terminated by Cloudflare Tunnel / cloudflared).
+# - Local *.<%= $local_domain %> split-DNS vhosts are active when homelab::caddy::local_access
+#   is true (LAN-only HTTP, no port numbers needed).
+{
+	admin 127.0.0.1:2019
+	auto_https off
+	servers {
+		trusted_proxies static<% $trusted_proxies.each |$p| { %> <%= $p %><% } %>
+	}
+}
+
+(homelab_security_headers) {
+	header {
+		-Server
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+}
+
+# Embedded router UIs (e.g. ASUSWRT) serve .asp scripts with text/html MIME
+# types (blocked by nosniff) and require same-origin Referer headers.
+(homelab_embedded_ui_headers) {
+	header {
+		-Server
+		Referrer-Policy "same-origin"
+	}
+}
+<% if $remote_access { -%>
+<%   $vhosts.each |$hostname, $cfg| { -%>
+
+http://<%= $hostname %>:<%= $http_port %> {
+<%     if $cfg['legacy_embedded_ui'] { -%>
+	import homelab_embedded_ui_headers
+<%     } else { -%>
+	import homelab_security_headers
+<%     } -%>
+	log {
+		output stderr
+		format json
+	}
+<%     if $cfg['basic_auth'] { -%>
+	basic_auth {
+<%       $cfg['basic_auth'].each |$user, $hash| { -%>
+		<%= $user %> <%= $hash %>
+<%       } -%>
+	}
+<%     } -%>
+<%     if $cfg['required_header_name'] and $cfg['required_header_value'] { -%>
+	@unauthorized not header <%= $cfg['required_header_name'] %> "<%= $cfg['required_header_value'] %>"
+	respond @unauthorized 403
+<%     } -%>
+<%     if $cfg['legacy_embedded_ui'] or ($cfg['flush_interval'] != undef) { -%>
+<%       $up_host   = regsubst($cfg['upstream'], '^https?://([^/]+).*$', '\1') -%>
+<%       $up_origin = regsubst($cfg['upstream'], '^(https?://[^/]+).*$', '\1') -%>
+	reverse_proxy <%= $cfg['upstream'] %> {
+<%       if $cfg['flush_interval'] != undef { -%>
+		flush_interval <%= $cfg['flush_interval'] %>
+<%       } -%>
+<%       if $cfg['legacy_embedded_ui'] { -%>
+		header_up Host <%= $up_host %>
+		header_up Origin <%= $up_origin %>
+		header_up Referer "^https?://[^/]+" "<%= $up_origin %>"
+		header_down Location "^<%= $up_origin %>" ""
+<%       } -%>
+	}
+<%     } else { -%>
+	reverse_proxy <%= $cfg['upstream'] %>
+<%     } -%>
+}
+<%   } -%>
+<%   if $portal_enabled and $portal_remote_enabled { -%>
+
+http://<%= $portal_public_host %>:<%= $http_port %> {
+	import homelab_security_headers
+	log {
+		output stderr
+		format json
+	}
+<%     if $portal_basic_auth.length > 0 { -%>
+	basic_auth {
+<%       $portal_basic_auth.each |$user, $hash| { -%>
+		<%= $user %> <%= $hash %>
+<%       } -%>
+	}
+<%     } -%>
+	@vm_query {
+		method GET
+		path /api/vm/query
+	}
+	handle @vm_query {
+		rewrite * /api/v1/query
+		reverse_proxy 127.0.0.1:<%= $vm_port %>
+	}
+<%     if $am_enabled { -%>
+	@am_alerts {
+		method GET
+		path /api/alerts
+	}
+	handle @am_alerts {
+		rewrite * /api/v2/alerts
+		reverse_proxy 127.0.0.1:<%= $am_port %>
+	}
+<%     } -%>
+	handle {
+		root * <%= $portal_root %>
+		file_server
+	}
+}
+<%   } -%>
+<% } -%>
+<% if $local_access { -%>
+<%   $local_bind_port = $local_tls_active ? { true => $https_port, default => $http_port } -%>
+<%   $base_lan_ips    = "127.0.0.1/8 ::1 ${lan_cidr}" -%>
+<%   $vhosts.each |$hostname, $cfg| { -%>
+<%     if $cfg['local_host'] { -%>
+<%       $lh          = $cfg['local_host'] -%>
+<%       $cfg_cidrs   = $cfg['local_extra_allowed_cidrs'] ? { undef => [], default => $cfg['local_extra_allowed_cidrs'] } -%>
+<%       $map_cidrs   = $local_vhost_extra_allowed_cidrs[$lh] ? { undef => [], default => $local_vhost_extra_allowed_cidrs[$lh] } -%>
+<%       $extra_cidrs = unique($cfg_cidrs + $map_cidrs) -%>
+<%       $allow_ips   = $extra_cidrs.reduce($base_lan_ips) |$m, $c| { "${m} ${c}" } -%>
+
+<%= $local_scheme %>://<%= $lh %>.<%= $local_domain %>:<%= $local_bind_port %> {
+<%       if $local_tls_active { -%>
+	tls <%= $tls_cert_path %> <%= $tls_key_path %>
+	header Strict-Transport-Security "max-age=31536000"
+<%       } -%>
+<%       if $cfg['legacy_embedded_ui'] { -%>
+	import homelab_embedded_ui_headers
+<%       } else { -%>
+	import homelab_security_headers
+<%       } -%>
+	@not_lan not client_ip <%= $allow_ips %>
+	respond @not_lan 403
+<%       if $cfg['legacy_embedded_ui'] or ($cfg['flush_interval'] != undef) { -%>
+<%         $up_host   = regsubst($cfg['upstream'], '^https?://([^/]+).*$', '\1') -%>
+<%         $up_origin = regsubst($cfg['upstream'], '^(https?://[^/]+).*$', '\1') -%>
+	reverse_proxy <%= $cfg['upstream'] %> {
+<%         if $cfg['flush_interval'] != undef { -%>
+		flush_interval <%= $cfg['flush_interval'] %>
+<%         } -%>
+<%         if $cfg['legacy_embedded_ui'] { -%>
+		header_up Host <%= $up_host %>
+		header_up Origin <%= $up_origin %>
+		header_up Referer "^https?://[^/]+" "<%= $up_origin %>"
+		header_down Location "^<%= $up_origin %>" ""
+<%         } -%>
+	}
+<%       } else { -%>
+	reverse_proxy <%= $cfg['upstream'] %>
+<%       } -%>
+}
+<%       if $local_tls_active { -%>
+
+http://<%= $lh %>.<%= $local_domain %>:<%= $http_port %> {
+	@not_lan not client_ip <%= $allow_ips %>
+	respond @not_lan 403
+	redir https://<%= $lh %>.<%= $local_domain %>{uri} 308
+}
+<%       } -%>
+<%     } -%>
+<%   } -%>
+<%   if $portal_enabled { -%>
+<%     $portal_extra = $local_vhost_extra_allowed_cidrs[$portal_host] ? { undef => [], default => $local_vhost_extra_allowed_cidrs[$portal_host] } -%>
+<%     $portal_ips   = $portal_extra.reduce($base_lan_ips) |$m, $c| { "${m} ${c}" } -%>
+
+<%= $local_scheme %>://<%= $portal_host %>.<%= $local_domain %>:<%= $local_bind_port %> {
+<%     if $local_tls_active { -%>
+	tls <%= $tls_cert_path %> <%= $tls_key_path %>
+	header Strict-Transport-Security "max-age=31536000"
+<%     } -%>
+	import homelab_security_headers
+	@not_lan not client_ip <%= $portal_ips %>
+	respond @not_lan 403
+	@vm_query {
+		method GET
+		path /api/vm/query
+	}
+	handle @vm_query {
+		rewrite * /api/v1/query
+		reverse_proxy 127.0.0.1:<%= $vm_port %>
+	}
+<%     if $am_enabled { -%>
+	@am_alerts {
+		method GET
+		path /api/alerts
+	}
+	handle @am_alerts {
+		rewrite * /api/v2/alerts
+		reverse_proxy 127.0.0.1:<%= $am_port %>
+	}
+<%     } -%>
+	handle {
+		root * <%= $portal_root %>
+		file_server
+	}
+}
+<%     if $local_tls_active { -%>
+
+http://<%= $portal_host %>.<%= $local_domain %>:<%= $http_port %> {
+	@not_lan not client_ip <%= $portal_ips %>
+	respond @not_lan 403
+	redir https://<%= $portal_host %>.<%= $local_domain %>{uri} 308
+}
+<%     } -%>
+<%   } -%>
+<%   if $am_enabled { -%>
+<%     $am_extra = $local_vhost_extra_allowed_cidrs[$am_host] ? { undef => [], default => $local_vhost_extra_allowed_cidrs[$am_host] } -%>
+<%     $am_ips   = $am_extra.reduce($base_lan_ips) |$m, $c| { "${m} ${c}" } -%>
+
+<%= $local_scheme %>://<%= $am_host %>.<%= $local_domain %>:<%= $local_bind_port %> {
+<%     if $local_tls_active { -%>
+	tls <%= $tls_cert_path %> <%= $tls_key_path %>
+	header Strict-Transport-Security "max-age=31536000"
+<%     } -%>
+	import homelab_security_headers
+	@not_lan not client_ip <%= $am_ips %>
+	respond @not_lan 403
+	reverse_proxy 127.0.0.1:<%= $am_port %>
+}
+<%     if $local_tls_active { -%>
+
+http://<%= $am_host %>.<%= $local_domain %>:<%= $http_port %> {
+	@not_lan not client_ip <%= $am_ips %>
+	respond @not_lan 403
+	redir https://<%= $am_host %>.<%= $local_domain %>{uri} 308
+}
+<%     } -%>
+<%   } -%>
+<%   $optional_local_vhosts.each |$local_host, $cfg| { -%>
+<%     $cfg_cidrs   = $cfg['local_extra_allowed_cidrs'] ? { undef => [], default => $cfg['local_extra_allowed_cidrs'] } -%>
+<%     $map_cidrs   = $local_vhost_extra_allowed_cidrs[$local_host] ? { undef => [], default => $local_vhost_extra_allowed_cidrs[$local_host] } -%>
+<%     $extra_cidrs = unique($cfg_cidrs + $map_cidrs) -%>
+<%     $allow_ips   = $extra_cidrs.reduce($base_lan_ips) |$m, $c| { "${m} ${c}" } -%>
+
+<%= $local_scheme %>://<%= $local_host %>.<%= $local_domain %>:<%= $local_bind_port %> {
+<%     if $local_tls_active { -%>
+	tls <%= $tls_cert_path %> <%= $tls_key_path %>
+	header Strict-Transport-Security "max-age=31536000"
+<%     } -%>
+	import homelab_security_headers
+	@not_lan not client_ip <%= $allow_ips %>
+	respond @not_lan 403
+<%     if $cfg['extra_headers'] { -%>
+	header {
+<%       $cfg['extra_headers'].each |$hdr_k, $hdr_v| { -%>
+		<%= $hdr_k %> "<%= $hdr_v %>"
+<%       } -%>
+	}
+<%     } -%>
+<%     if $cfg['redirects'] { -%>
+<%       $cfg['redirects'].each |$from_path, $to_path| { -%>
+	redir <%= $from_path %> <%= $to_path %> 301
+<%       } -%>
+<%     } -%>
+<%     if $cfg['flush_interval'] != undef { -%>
+	reverse_proxy <%= $cfg['upstream'] %> {
+		flush_interval <%= $cfg['flush_interval'] %>
+	}
+<%     } else { -%>
+	reverse_proxy <%= $cfg['upstream'] %>
+<%     } -%>
+}
+<%     if $local_tls_active { -%>
+
+http://<%= $local_host %>.<%= $local_domain %>:<%= $http_port %> {
+	@not_lan not client_ip <%= $allow_ips %>
+	respond @not_lan 403
+	redir https://<%= $local_host %>.<%= $local_domain %>{uri} 308
+}
+<%     } -%>
+<%   } -%>
+<% } -%>

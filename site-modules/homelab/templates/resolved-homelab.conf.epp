@@ -1,0 +1,6 @@
+# Managed by Puppet (homelab::dns)
+# Frees port 53 for AdGuard Home while keeping the host OS itself on reliable
+# public DNSSEC-validating resolvers so Puppet/backups/alerts never deadlock.
+[Resolve]
+DNS=1.1.1.1 9.9.9.9
+DNSStubListener=no

@@ -1,0 +1,15 @@
+<%- require 'json' -%>
+<%= JSON.pretty_generate({
+  'config_path'         => "#{@config_dir}/AdGuardHome.yaml",
+  'dns_port'            => @dns_port,
+  'web_port'            => @web_port,
+  'unbound_port'        => @unbound_port,
+  'admin_user'          => @admin_user,
+  'admin_password_hash' => @admin_password_hash,
+  'blocklists'          => @blocklists,
+  'allowlist_domains'   => @allowlist_domains,
+  'custom_rules'        => @custom_rules,
+  'bypass_clients'      => @bypass_clients,
+  'rewrites'            => @all_rewrites,
+  'querylog_days'       => @querylog_days,
+}) %>

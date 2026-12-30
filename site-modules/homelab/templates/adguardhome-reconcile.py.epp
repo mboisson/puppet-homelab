@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""Idempotently reconcile Puppet-managed sections of /etc/adguardhome/AdGuardHome.yaml.
+
+Managed by Puppet (homelab::dns).
+
+Preserves runtime state written by AdGuard Home itself (such as filter
+`last_updated` timestamps, `rules_count`, and any ad-hoc rules/clients added in
+the web UI) while declaratively managing:
+  - DNS port, local Unbound upstream (127.0.0.1:5335), and DNSSEC validation
+  - Web UI address & admin user credentials
+  - Configured blocklists
+  - Puppet-managed allowlist_domains & custom_rules (inside BEGIN/END markers)
+  - Puppet-managed bypass_clients (devices exempted from ad-blocking)
+  - Local DNS rewrites & query log retention
+
+Usage:
+  adguardhome-reconcile [--check]
+"""
+
+import copy
+import json
+import os
+import pathlib
+import pwd
+import grp
+import sys
+import yaml
+
+DESIRED_PATH = pathlib.Path("/etc/homelab/adguardhome-desired.json")
+MANAGED_BEGIN = "! --- BEGIN PUPPET MANAGED RULES ---"
+MANAGED_END = "! --- END PUPPET MANAGED RULES ---"
+
+
+def merge_user_rules(existing_rules, allowlist_domains, custom_rules):
+    # Preserve any ad-hoc rules added in the AdGuard Home UI outside Puppet markers.
+    preserved = []
+    in_managed = False
+    for line in existing_rules or []:
+        s = str(line)
+        if s == MANAGED_BEGIN:
+            in_managed = True
+            continue
+        if s == MANAGED_END:
+            in_managed = False
+            continue
+        if not in_managed:
+            preserved.append(s)
+
+    managed = [MANAGED_BEGIN]
+    for dom in allowlist_domains or []:
+        d = dom.strip().lstrip(".")
+        if d:
+            managed.append(f"@@||{d}^$important")
+    for rule in custom_rules or []:
+        r = str(rule).strip()
+        if r:
+            managed.append(r)
+    managed.append(MANAGED_END)
+
+    return managed + preserved
+
+
+def merge_filters(existing_filters, desired_blocklists):
+    existing_by_url = {f.get("url"): f for f in (existing_filters or []) if isinstance(f, dict) and f.get("url")}
+    desired_urls = set()
+    next_id = max([int(f.get("id", 0)) for f in (existing_filters or []) if isinstance(f, dict)] + [0]) + 1
+    result = []
+
+    for blk in desired_blocklists or []:
+        url = blk["url"]
+        desired_urls.add(url)
+        if url in existing_by_url:
+            entry = copy.deepcopy(existing_by_url[url])
+            entry["enabled"] = bool(blk.get("enabled", True))
+            entry["name"] = blk.get("name", entry.get("name", url))
+            result.append(entry)
+        else:
+            result.append({
+                "enabled": bool(blk.get("enabled", True)),
+                "url": url,
+                "name": blk.get("name", url),
+                "id": next_id,
+            })
+            next_id += 1
+
+    # Preserve any extra filter lists manually added via the UI.
+    for f in existing_filters or []:
+        if isinstance(f, dict) and f.get("url") not in desired_urls:
+            result.append(f)
+
+    return result
+
+
+def merge_bypass_clients(existing_clients, bypass_clients):
+    existing_by_name = {
+        c["name"]: c
+        for c in (existing_clients or [])
+        if isinstance(c, dict) and c.get("name")
+    }
+    desired_names = {c["name"] for c in (bypass_clients or []) if c.get("name")}
+    preserved = [
+        c for c in (existing_clients or [])
+        if isinstance(c, dict)
+        and c.get("name") not in desired_names
+        and "puppet_bypass" not in (c.get("tags") or [])
+    ]
+
+    managed = []
+    for c in bypass_clients or []:
+        name = c["name"]
+        ids = list(c.get("ids") or [])
+        if not ids:
+            continue
+        entry = copy.deepcopy(existing_by_name.get(name) or {})
+        entry["name"] = name
+        entry["ids"] = ids
+        entry["tags"] = ["puppet_bypass"]
+        entry.setdefault("upstreams", [])
+        entry["use_global_settings"] = False
+        entry["filtering_enabled"] = False
+        entry["parental_enabled"] = False
+        entry["safebrowsing_enabled"] = False
+        entry.pop("safesearch", None)
+        safe_search = entry.get("safe_search")
+        if not isinstance(safe_search, dict):
+            safe_search = {}
+        safe_search["enabled"] = False
+        entry["safe_search"] = safe_search
+        entry["use_global_blocked_services"] = False
+        blocked_services = entry.get("blocked_services")
+        if not isinstance(blocked_services, dict):
+            blocked_services = {"schedule": {"time_zone": "UTC"}, "ids": []}
+        else:
+            blocked_services.setdefault("schedule", {"time_zone": "UTC"})
+            blocked_services["ids"] = []
+        entry["blocked_services"] = blocked_services
+        entry.setdefault("ignore_querylog", False)
+        entry.setdefault("ignore_statistics", False)
+        managed.append(entry)
+
+    return managed + preserved
+
+
+def reconcile(existing, desired):
+    cfg = copy.deepcopy(existing) if isinstance(existing, dict) else {}
+
+    cfg.setdefault("schema_version", 29)
+
+    http = cfg.setdefault("http", {})
+    http["address"] = f"0.0.0.0:{desired['web_port']}"
+
+    if desired.get("admin_password_hash"):
+        cfg["users"] = [{
+            "name": desired.get("admin_user", "admin"),
+            "password": desired["admin_password_hash"],
+        }]
+
+    dns = cfg.setdefault("dns", {})
+    dns["bind_hosts"] = ["0.0.0.0"]
+    dns["port"] = int(desired["dns_port"])
+    dns["upstream_dns"] = [f"127.0.0.1:{desired['unbound_port']}"]
+    dns["bootstrap_dns"] = ["1.1.1.1", "9.9.9.9"]
+    dns["enable_dnssec"] = True
+    dns["ratelimit"] = 100
+    dns["ratelimit_whitelist"] = ["127.0.0.1", "::1"]
+    dns["edns_client_subnet"] = {"custom_ip": "", "enabled": False, "use_custom": False}
+
+    filtering = cfg.setdefault("filtering", {})
+    filtering["protection_enabled"] = True
+    filtering["filtering_enabled"] = True
+    filtering["rewrites_enabled"] = True
+    existing_rewrites = {
+        (r.get("domain"), r.get("answer")): r
+        for r in (filtering.get("rewrites") or [])
+        if isinstance(r, dict)
+    }
+    reconciled_rewrites = []
+    for r in desired.get("rewrites") or []:
+        if r.get("domain") and r.get("answer"):
+            entry = copy.deepcopy(existing_rewrites.get((r["domain"], r["answer"])) or {})
+            entry["domain"] = r["domain"]
+            entry["answer"] = r["answer"]
+            entry["enabled"] = True
+            reconciled_rewrites.append(entry)
+    filtering["rewrites"] = reconciled_rewrites
+
+    cfg["filters"] = merge_filters(cfg.get("filters"), desired.get("blocklists"))
+    cfg["user_rules"] = merge_user_rules(
+        cfg.get("user_rules"),
+        desired.get("allowlist_domains"),
+        desired.get("custom_rules"),
+    )
+
+    clients = cfg.setdefault("clients", {})
+    clients["persistent"] = merge_bypass_clients(
+        clients.get("persistent"),
+        desired.get("bypass_clients"),
+    )
+
+    querylog = cfg.setdefault("querylog", {})
+    querylog["enabled"] = True
+    querylog["file_enabled"] = True
+    querylog["interval"] = f"{int(desired.get('querylog_days', 14)) * 24}h"
+    querylog["anonymize_client_ip"] = False
+
+    statistics = cfg.setdefault("statistics", {})
+    statistics["enabled"] = True
+    statistics["interval"] = f"{int(desired.get('querylog_days', 14)) * 24}h"
+
+    return cfg
+
+
+def main():
+    check_only = "--check" in sys.argv[1:]
+    desired = json.loads(DESIRED_PATH.read_text(encoding="utf-8"))
+    cfg_path = pathlib.Path(desired["config_path"])
+
+    if cfg_path.exists():
+        existing = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+    else:
+        existing = None
+
+    updated = reconcile(existing, desired)
+
+    if existing == updated:
+        return 0
+
+    if check_only:
+        return 1
+
+    rendered = yaml.safe_dump(updated, sort_keys=False, default_flow_style=False)
+    tmp_path = cfg_path.with_suffix(".yaml.tmp")
+    tmp_path.write_text(rendered, encoding="utf-8")
+    os.chmod(tmp_path, 0o600)
+    try:
+        uid = pwd.getpwnam("adguard").pw_uid
+        gid = grp.getgrnam("adguard").gr_gid
+        os.chown(tmp_path, uid, gid)
+    except KeyError:
+        pass
+    tmp_path.replace(cfg_path)
+    print(f"Reconciled {cfg_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

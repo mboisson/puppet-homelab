@@ -1,0 +1,12 @@
+<%- |
+  String[1] $update_script,
+| -%>
+# Managed by Puppet (homelab::victorialogs)
+[Unit]
+Description=Check and apply VictoriaLogs updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $update_script %> latest

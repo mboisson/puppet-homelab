@@ -1,0 +1,21 @@
+<%- |
+  String[1] $stats_bin,
+  String[1] $state_dir,
+  String[1] $textfile_dir,
+| -%>
+# Managed by Puppet (homelab::router)
+[Unit]
+Description=Export ASUS router WAN, VPN, thermal & DHCP telemetry over SSH
+After=network-online.target prometheus-node-exporter.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<%= $stats_bin %>
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=<%= $state_dir %> -<%= $textfile_dir %>
+StandardOutput=journal
+StandardError=journal

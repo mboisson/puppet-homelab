@@ -1,0 +1,17 @@
+<%- |
+  Integer[1, 65535] $vm_port,
+| -%>
+# Managed by Puppet (homelab::grafana)
+apiVersion: 1
+
+datasources:
+  - name: VictoriaMetrics
+    type: prometheus
+    uid: homelab-victoriametrics
+    access: proxy
+    url: http://127.0.0.1:<%= $vm_port %>
+    isDefault: true
+    editable: true
+    jsonData:
+      httpMethod: POST
+      timeInterval: 30s

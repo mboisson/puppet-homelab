@@ -1,0 +1,13 @@
+---
+# Encrypted multi-destination backups using Restic.
+# Define targets (S3/R2/B2, SFTP, REST, local path) and password in your site
+# config / secrets.eyaml.
+homelab::backup::run_schedule: '*-*-* 02:30:00'
+homelab::backup::check_schedule: 'Sun *-*-* 04:30:00'
+homelab::backup::verify_schedule: '*-*-01 05:00:00'
+homelab::backup::check_read_subset: '5%'
+homelab::backup::max_age_hours: 36
+homelab::backup::staging_dir: '/var/lib/homelab-backup/staging'
+homelab::backup::password: ~
+homelab::backup::heartbeat_url: ~
+homelab::backup::targets: {}

@@ -1,0 +1,27 @@
+<%-
+  require 'json'
+
+  from_parts = (@effective_from || '').split('@', 2)
+  mail_from_user = from_parts[0]
+  mail_domain = from_parts[1]
+-%>
+<%= JSON.pretty_generate({
+  'container_name'         => @container_name,
+  'port'                   => @port,
+  'local_fqdn'             => @local_fqdn,
+  'local_scheme'           => @local_scheme || 'http',
+  'trusted_domains'        => @trusted_domains,
+  'trusted_proxies'        => @trusted_proxies,
+  'default_phone_region'   => @default_phone_region,
+  'maintenance_window_utc' => @maintenance_window_utc,
+  'chunk_upload_bytes'     => @chunk_upload_mb * 1024 * 1024,
+  'enable_totp_app'        => @enable_totp_app,
+  'smtp_ready'             => @smtp_ready,
+  'smtp_host'              => @smtp_host,
+  'smtp_port'              => @smtp_port,
+  'smtp_use_ssl'           => @smtp_use_ssl,
+  'smtp_user'              => @smtp_user,
+  'smtp_password'          => @smtp_password,
+  'mail_from_address'      => mail_from_user,
+  'mail_domain'            => mail_domain,
+}) %>

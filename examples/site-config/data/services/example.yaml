@@ -1,0 +1,203 @@
+---
+# ===========================================================================
+# Example Per-Service Site Overrides
+# ===========================================================================
+# In your own private config repo, you can either keep everything in one file
+# or split these sections into separate files under data/services/<service>.yaml
+# (Hiera loads every data/services/*.yaml automatically).
+
+# --- GitOps Auto-Deploy (GPG-verified pulls of public code + private config) ---
+# repo_url        = public puppet-homelab code repo (HTTPS works with no deploy key)
+# config_repo_url = your private site-config repo cloned to /opt/puppet-homelab-config
+# Code and config repos use SEPARATE GnuPG keyrings so the upstream maintainer's key
+# and your own config signing key cannot cross-sign the other repo:
+#   - Code repo:   gpg_pubkey_file + allowed_gpg_fingerprints (upstream or your fork)
+#   - Config repo: config_gpg_pubkey_file + config_allowed_gpg_fingerprints (your key)
+# Include GitHub's web-flow key ('968479A1AFF927E37D1A566BB5690EEEBB952194') only if
+# you also want commits authored via the GitHub web UI / merge button accepted.
+homelab::autodeploy::repo_url: 'https://github.com/youruser/puppet-homelab.git'
+homelab::autodeploy::gpg_pubkey_file: '/opt/puppet-homelab/keys/upstream-signers.asc'
+homelab::autodeploy::allowed_gpg_fingerprints:
+  - '0123456789ABCDEF0123456789ABCDEF01234567'
+homelab::autodeploy::config_repo_url: 'git@github.com:youruser/puppet-homelab-config.git'
+homelab::autodeploy::config_gpg_pubkey_file: '/opt/puppet-homelab-config/keys/allowed-signers.asc'
+homelab::autodeploy::config_allowed_gpg_fingerprints:
+  - 'FEDCBA9876543210FEDCBA9876543210FEDCBA98'
+
+# --- Host Hardening & Firewall (LAN CIDR allowed through UFW/DOCKER-USER) ---
+homelab::hardening::lan_cidr: '192.0.2.0/24'
+# Source IPs that won't trigger SSH login alert emails (e.g., your own workstation).
+homelab::hardening::ssh_login_alert_ignore_ips:
+  - '192.0.2.50'
+
+# --- Shared Notifications (SMTP + optional Pushover reused across all services) ---
+# Set smtp_user, smtp_password, mail_from, mail_to, and Pushover keys in secrets.eyaml.
+homelab::notifications::smtp_host: 'smtp.example.com'
+homelab::notifications::pushover_enabled: true
+
+# --- Bluetooth Adapter Overrides (only if enable_bluetooth: true) ---
+# Broadcom BCM20702A1 (0a5c:21e8, Plugable USB-BT4LE / ASUS USB-BT400) USB
+# autosuspend hardening and SHA-256 verified firmware are enabled by default in
+# data/services/bluetooth.yaml. Optionally disable an onboard BT adapter here
+# so BlueZ/Home Assistant only use your external USB dongle:
+homelab::bluetooth::disabled_adapters:
+  - vendor: '8087'
+    product: '0026'
+    label: 'Intel AX201 Bluetooth 5.2'
+
+# --- Home Assistant (one or more Docker instances) ---
+# Use network_mode: 'host' + mount_dbus: true for BLE/mDNS discovery on your primary
+# instance; use network_mode: 'bridge' + a distinct port (and optional allowed_cidrs)
+# for additional isolated instances.
+homelab::homeassistant::instances:
+  primary:
+    container_name: 'homeassistant'
+    config_dir: '/var/lib/homeassistant/primary'
+    network_mode: 'host'
+    port: 8123
+    mount_dbus: true
+
+# --- Grafana (optional bidirectional Git Sync + additional local users) ---
+homelab::grafana::git_sync_enabled: true
+homelab::grafana::git_sync_github_url: 'https://github.com/youruser/grafana-dashboards'
+homelab::grafana::users:
+  guest_admin:
+    name: 'Guest Admin'
+    email: 'guest@example.com'
+    role: 'Admin'
+    is_grafana_admin: true
+
+# --- Blackbox Probes & Periodic ISP Speedtest ---
+homelab::monitoring::icmp_targets:           # Critical devices (alert severity: critical)
+  - '192.0.2.1'
+  - '192.0.2.33'
+  - '1.1.1.1'
+homelab::monitoring::icmp_warning_targets:   # Secondary devices (alert severity: warning)
+  - '192.0.2.56'
+homelab::monitoring::http_targets:           # Local HTTP health endpoints
+  - 'http://127.0.0.1:8123'
+  - 'http://127.0.0.1:3000/api/health'
+  - 'http://127.0.0.1:8428/health'
+  - 'http://127.0.0.1:9093/-/healthy'
+homelab::monitoring::enable_speedtest: true
+
+# --- ASUSWRT-Merlin Router Telemetry (only if homelab::router::enabled: true) ---
+# Set ssh_host_key to pin the router's SSH host key and use_forced_command: true if you
+# installed scripts/router-homelab-probe.sh in the router's authorized_keys.
+homelab::router::host: '192.0.2.1'
+homelab::router::ssh_user: 'admin'
+homelab::router::expected_aimesh_nodes: 1    # Set 0 to disable AiMesh node-down alerts
+# homelab::router::ssh_host_key: '192.0.2.1 ssh-ed25519 AAAA...'
+# homelab::router::use_forced_command: true
+
+# --- Shared Hubitat Hub Inventory (reused by backups, Git export, live logs & Caddy) ---
+# Per-hub optional flags (all default true): backup_enabled, export_enabled,
+# logs_enabled, proxy_enabled, remote_enabled, plus local_host & export_branch.
+homelab::hubitat_hubs:
+  primary:
+    enabled: true
+    url: 'http://192.0.2.33'
+    local_host: 'hubitat'
+    export_branch: 'primary'
+
+# --- Hubitat Metrics Exporter (only if homelab::hubitat2prom::enabled: true) ---
+# Swap repo_url / config_repo_url to point at your own fork or config repository.
+# `uri` is your Hubitat Maker API endpoint; `token` is a placeholder overridden via
+# Hiera deep-merge from secrets.eyaml.
+homelab::hubitat2prom::repo_url: 'https://github.com/youruser/hubitat2prom.git'
+homelab::hubitat2prom::config_repo_url: 'git@github.com:youruser/hubitat2prometheus.git'
+homelab::hubitat2prom::config_autodeploy: true
+homelab::hubitat2prom::instances:
+  primary:
+    port: 5000
+    job_name: 'hubitat'
+    instance_label: 'localhost:5000'
+    scrape_interval: '60s'
+    uri: 'http://192.0.2.33/apps/api/1/devices'
+    token: 'REPLACE_ME_IN_SECRETS_EYAML'
+
+# --- Hubitat Nightly Git Config Export (only if homelab::hubitat_export::enabled: true) ---
+# Hubs are inherited automatically from homelab::hubitat_hubs above.
+homelab::hubitat_export::repo_url: 'git@github.com:youruser/hubitat-config.git'
+
+# --- Apple HealthKit Ingester (only if homelab::healthkit::enabled: true) ---
+homelab::healthkit::repo_url: 'https://github.com/youruser/Healthkit-influxdb-grafana.git'
+homelab::healthkit::instances:
+  primary:
+    port: 5353
+    vm_db: 'health_primary'
+    org: 'homelab'
+
+# --- VictoriaLogs Extra Shippers (only if homelab::victorialogs::enabled: true) ---
+# Hubitat live log shippers are inherited automatically from homelab::hubitat_hubs above.
+homelab::victorialogs::enable_syslog_udp: true      # Receive router/appliance syslog on UDP :1514
+homelab::victorialogs::enable_hubitat_logs: true    # Stream Hubitat live logs over WebSocket
+
+# --- Caddy Reverse Proxy Virtual Hosts ---
+# Routes for all enabled services (Grafana, VictoriaMetrics, AdGuard Home, Home
+# Assistant, HealthKit, Hubitat, Router, plus LAN-only apps) are auto-generated
+# when homelab::caddy::auto_vhosts is true (the default). You only need entries
+# here to customize hostnames/options, disable a route (`enabled: false`), add
+# remote `basic_auth` (in secrets.eyaml), or proxy extra external LAN devices:
+# homelab::caddy::vhosts:
+#   "nas.%{lookup('homelab::domain')}":
+#     upstream: 'http://192.0.2.20:5000'
+#     local_host: 'nas'
+
+# --- Restic Off-Site Backup Targets ---
+# `repository: ~` and AWS credentials are merged from secrets.eyaml.
+# Use AWS_DEFAULT_REGION: 'auto' for Cloudflare R2, or your bucket region for AWS/Backblaze/MinIO.
+homelab::backup::targets:
+  remote_s3:
+    enabled: true
+    repository: ~
+    keep_daily: 7
+    keep_weekly: 4
+    keep_monthly: 12
+    keep_yearly: 3
+    env:
+      AWS_DEFAULT_REGION: 'us-east-1'
+
+# ===========================================================================
+# Additional Commonly Customized Services (Optional — Uncomment as Needed)
+# ===========================================================================
+#
+# --- DNS / AdGuard Home (data/services/dns.yaml) ---
+# homelab::dns::admin_user: 'admin'
+# homelab::dns::allowlist_domains:
+#   - 'analytics.example.org'
+# homelab::dns::bypass_clients:              # Clients that bypass ad-blocking
+#   - name: 'Work Laptop'
+#     ids: ['192.0.2.99']
+# homelab::dns::rewrites:                    # Extra local split-DNS A records
+#   'printer.lan.example.com': '192.0.2.40'
+#
+# --- LAN Device Watch (data/services/lan_watch.yaml) ---
+# homelab::lan_watch::known_devices:         # Friendly names (suppresses unknown-MAC alerts)
+#   '02:00:00:00:00:01': 'Router'
+#   '02:00:00:00:00:02': 'Homelab Server'
+# homelab::lan_watch::ignore_macs:           # MACs ignored completely
+#   - '02:00:00:00:00:ff'
+#
+# --- Portal Startpage Customization (data/services/portal.yaml) ---
+# homelab::portal::page_title: 'My Homelab'
+#
+# --- Grafana Alert Rule Overrides (data/services/alerts.yaml) ---
+# Deep-merged with built-in alert_groups; override thresholds, disable rules, or add new ones:
+# homelab::grafana::alert_groups:
+#   homelab-host:
+#     rules:
+#       homelab_root_disk_high:
+#         threshold: 90
+#   homelab-network:
+#     rules:
+#       homelab_router_openvpn_down:
+#         enabled: true
+#
+# --- Optional App Admin & Locale Overrides (homebox / wallos / nextcloud) ---
+# homelab::homebox::admin_name: 'Admin'
+# homelab::homebox::currency_code: 'USD'
+# homelab::wallos::admin_username: 'admin'
+# homelab::wallos::currency_code: 'USD'
+# homelab::nextcloud::admin_user: 'admin'
+# homelab::nextcloud::default_phone_region: 'US'

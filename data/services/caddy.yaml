@@ -1,0 +1,21 @@
+---
+# Caddy reverse proxy for LAN split-DNS (*.\<local_domain\>) and optional
+# remote access (*.\<domain\> via Cloudflare Tunnel when remote_access is true).
+# With auto_vhosts: true, routes for all enabled services (Grafana, VictoriaMetrics,
+# AdGuard Home, Home Assistant, HealthKit, Hubitat, Router, plus LAN-only apps)
+# are generated automatically; use vhosts only for overrides (e.g. basic_auth,
+# custom hostnames, or `enabled: false`) and extra external appliances.
+homelab::caddy::auto_vhosts: true
+homelab::caddy::http_port: 80
+homelab::caddy::https_port: 443
+# Extra CIDRs (beyond homelab::hardening::lan_cidr, which is always allowed)
+# permitted per local vhost (e.g. VPN subnets). Any CIDR listed here (or in a
+# vhost's local_extra_allowed_cidrs) is automatically opened in UFW on Caddy
+# ports 80/443; allowed_cidrs is only needed for additional firewall-only CIDRs.
+homelab::caddy::allowed_cidrs: []
+homelab::caddy::local_vhost_extra_allowed_cidrs: {}
+homelab::caddy::trusted_proxies:
+  - '127.0.0.1/8'
+  - '::1'
+homelab::caddy::vhosts: {}
+homelab::caddy::extra_local_vhosts: {}
