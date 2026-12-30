@@ -72,32 +72,33 @@ All site-specific values (domains, LAN CIDRs, admin users/SSH keys, Git reposito
 
 | Service | Runtime | Local Split-DNS (`*.home.arpa`) / Port | Public Host (`*.example.com`) |
 | :--- | :--- | :--- | :--- |
-| Startpage Portal | Caddy static + VM proxy | `http://home.home.arpa` (`:80`) | `https://home.example.com` *(travel mode; auto-switches to `*.example.com` links)* |
-| Router (proxied) | external | `http://routeur.home.arpa` (`192.168.1.1`) | `https://routeur.example.com` |
-| Hubitat (proxied) | external | `http://hubitat.home.arpa` (`192.168.1.33`) | `https://hubitat.example.com` |
-| Home Assistant (Primary) | Docker (`host` net + `/run/dbus` BLE) | `http://ha.home.arpa` (`:8123`) | `https://ha.example.com` |
-| Home Assistant (Secondary) | Docker (`bridge` net) | `http://ha-secondary.home.arpa` (`:9000`) | `https://ha-secondary.example.com` |
-| Scrypted *(optional)* | Docker (`host` net, toggleable) | `http://scrypted.home.arpa` (`:11080` / `:10443`) | *(LAN-only; HKSV streams via Apple Home Hub)* |
-| Homebox *(optional)* | Docker (rootless, toggleable) | `http://inventory.home.arpa` (`127.0.0.1:3100`) | *(LAN-only)* |
-| Wallos *(optional)* | Docker (SQLite, toggleable) | `http://subs.home.arpa` (`127.0.0.1:8282`) | *(LAN-only)* |
-| Nextcloud *(optional)* | Docker (`nextcloud:35-apache` + Postgres 16 + Redis 7) | `http://cloud.home.arpa` (`127.0.0.1:8080`) | *(LAN-only; encrypted R2 backups of DB + files)* |
-| LAN Speedtest *(optional)* | Docker (OpenSpeedTest, toggleable) | `http://speed.home.arpa` (`127.0.0.1:3001`) | *(LAN-only)* |
-| Grafana OSS | bare-metal (`grafana-server`, APT) | `http://grafana.home.arpa` (`:3000`) | `https://grafana.example.com` |
-| VictoriaMetrics | bare-metal (`victoriametrics`, static binary) | `http://vm.home.arpa` (`:8428`) | `https://vm.example.com` |
-| VictoriaLogs *(optional)* | bare-metal (`victorialogs`, static binary) | `http://logs.home.arpa/select/vmui/` (`127.0.0.1:9428`, syslog UDP `:1514`) | *(LAN-only; query remotely via Grafana)* |
-| Alertmanager | bare-metal (`prometheus-alertmanager`, APT) | `http://alerts.home.arpa` (`127.0.0.1:9093`) | *(LAN-only; manage remotely via Grafana Alerting)* |
-| HealthKit (Primary) | systemd (`healthkit-ingester@primary`) | `http://health.home.arpa/collect` (`:5353`) | `https://health.example.com/collect` |
-| Hubitat2Prom (Primary) | systemd (`hubitat2prom@primary`) | `0.0.0.0:5000` | *(LAN + OpenVPN LAN, scraped by VM)* |
-| Hubitat2Prom (Secondary) | systemd (`hubitat2prom@secondary`) | `0.0.0.0:5001` | *(LAN + OpenVPN LAN, scraped by VM)* |
-| Host & Network Exporters | systemd (`prometheus-node/blackbox-exporter`) | `127.0.0.1:9100`, `:9115` | *(localhost only, scraped by VM)* |
-| AdGuard Home + Unbound | systemd (`adguardhome`, `unbound`) | `http://dns.home.arpa` (`:53`, `:3080`) | `https://dns.example.com` |
-| Caddy | systemd (`caddy`) | `:80` | Serves `*.home.arpa` on LAN + `*.example.com` behind `cloudflared` |
-| Cloudflare Tunnel | systemd (`cloudflared`) | outbound tunnel | Terminates TLS for `*.example.com` |
+| [Startpage Portal](docs/services/portal.md) | Caddy static + VM proxy | `http://home.home.arpa` (`:80`) | `https://home.example.com` *(travel mode; auto-switches to `*.example.com` links)* |
+| [Router (proxied)](docs/services/router.md) | external | `http://routeur.home.arpa` (`192.168.1.1`) | `https://routeur.example.com` |
+| [Hubitat (proxied)](docs/services/hubitat.md) | external | `http://hubitat.home.arpa` (`192.168.1.33`) | `https://hubitat.example.com` |
+| [Home Assistant (Primary)](docs/services/homeassistant.md) | Docker (`host` net + `/run/dbus` BLE) | `http://ha.home.arpa` (`:8123`) | `https://ha.example.com` |
+| [Home Assistant (Secondary)](docs/services/homeassistant.md) | Docker (`bridge` net) | `http://ha-secondary.home.arpa` (`:9000`) | `https://ha-secondary.example.com` |
+| [Scrypted](docs/services/scrypted.md) *(optional)* | Docker (`host` net, toggleable) | `http://scrypted.home.arpa` (`:11080` / `:10443`) | *(LAN-only; HKSV streams via Apple Home Hub)* |
+| [Homebox](docs/services/homebox.md) *(optional)* | Docker (rootless, toggleable) | `http://inventory.home.arpa` (`127.0.0.1:3100`) | *(LAN-only)* |
+| [Wallos](docs/services/wallos.md) *(optional)* | Docker (SQLite, toggleable) | `http://subs.home.arpa` (`127.0.0.1:8282`) | *(LAN-only)* |
+| [Nextcloud](docs/services/nextcloud.md) *(optional)* | Docker (`nextcloud:35-apache` + Postgres 16 + Redis 7) | `http://cloud.home.arpa` (`127.0.0.1:8080`) | *(LAN-only; encrypted R2 backups of DB + files)* |
+| [LAN Speedtest](docs/services/lan_speedtest.md) *(optional)* | Docker (OpenSpeedTest, toggleable) | `http://speed.home.arpa` (`127.0.0.1:3001`) | *(LAN-only)* |
+| [Grafana OSS](docs/services/grafana.md) | bare-metal (`grafana-server`, APT) | `http://grafana.home.arpa` (`:3000`) | `https://grafana.example.com` |
+| [VictoriaMetrics](docs/services/victoriametrics.md) | bare-metal (`victoriametrics`, static binary) | `http://vm.home.arpa` (`:8428`) | `https://vm.example.com` |
+| [VictoriaLogs](docs/services/victorialogs.md) *(optional)* | bare-metal (`victorialogs`, static binary) | `http://logs.home.arpa/select/vmui/` (`127.0.0.1:9428`, syslog UDP `:1514`) | *(LAN-only; query remotely via Grafana)* |
+| [Alertmanager](docs/services/alertmanager.md) | bare-metal (`prometheus-alertmanager`, APT) | `http://alerts.home.arpa` (`127.0.0.1:9093`) | *(LAN-only; manage remotely via Grafana Alerting)* |
+| [HealthKit (Primary)](docs/services/healthkit.md) | systemd (`healthkit-ingester@primary`) | `http://health.home.arpa/collect` (`:5353`) | `https://health.example.com/collect` |
+| [Hubitat2Prom (Primary)](docs/services/hubitat.md) | systemd (`hubitat2prom@primary`) | `0.0.0.0:5000` | *(LAN + OpenVPN LAN, scraped by VM)* |
+| [Hubitat2Prom (Secondary)](docs/services/hubitat.md) | systemd (`hubitat2prom@secondary`) | `0.0.0.0:5001` | *(LAN + OpenVPN LAN, scraped by VM)* |
+| [Host & Network Exporters](docs/services/monitoring.md) | systemd (`prometheus-node/blackbox-exporter`) | `127.0.0.1:9100`, `:9115` | *(localhost only, scraped by VM)* |
+| [AdGuard Home + Unbound](docs/services/dns.md) | systemd (`adguardhome`, `unbound`) | `http://dns.home.arpa` (`:53`, `:3080`) | `https://dns.example.com` |
+| [Caddy](docs/services/caddy.md) | systemd (`caddy`) | `:80` | Serves `*.home.arpa` on LAN + `*.example.com` behind `cloudflared` |
+| [Cloudflare Tunnel](docs/services/cloudflared.md) | systemd (`cloudflared`) | outbound tunnel | Terminates TLS for `*.example.com` |
 
 ## Documentation
 
 | Guide | Topics Covered |
 | :--- | :--- |
+| [`docs/services/README.md`](docs/services/README.md) | **Per-service reference:** What each of the 27 services/subsystems does, upstream project links, highlights, and complete Hiera parameter tables |
 | [`docs/INSTALL.md`](docs/INSTALL.md) | **Start here:** Booting via full USB, tiny `netboot.xyz` USB (`scripts/flash-netboot-usb.sh`), or zero-USB UEFI PXE (`scripts/pxe-autoinstall-server.sh`), hands-free autoinstall (`autoinstall/user-data.example`), and one-command SSH provisioning from macOS (`scripts/provision-host.sh`) |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | OS slimming, kernel/sysctl hardening, SSH/UFW/Fail2ban, automatic security updates, opt-in app auto-updates, and daily SMTP update & reboot alerts |
 | [`docs/AUTODEPLOY.md`](docs/AUTODEPLOY.md) | GPG-verified `puppet-homelab` auto-deploy (with pre-merge validation), `hubitat2prometheus` config auto-deploy, and Grafana 12 native Git Sync |

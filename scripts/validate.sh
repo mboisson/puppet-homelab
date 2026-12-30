@@ -191,7 +191,7 @@ print(f"  Puppet reserved param check OK: {len(manifests)} manifests")
 # 4d. Relative Markdown links (skip append-only historical logs)
 skip_logs = {"CONVERSATION_LOG.md", "HARDWARE_SHOPPING_LOG.md"}
 md_files = [root / "README.md"] + [
-    p for p in sorted((root / "docs").glob("*.md")) if p.name not in skip_logs
+    p for p in sorted((root / "docs").rglob("*.md")) if p.name not in skip_logs
 ]
 broken = []
 link_count = 0
