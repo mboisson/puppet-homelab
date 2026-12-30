@@ -2,6 +2,8 @@
 
 Runs a stateless, lightweight HTML5 **OpenSpeedTest** Docker container behind Caddy (`speed.<local_domain>` with streaming `flush_interval -1`) to benchmark internal Wi-Fi, Ethernet, and VPN throughput directly from any browser.
 
+![OpenSpeedTest LAN Speedtest UI](../images/speedtest.png)
+
 ## Quick Reference
 
 - **Puppet class(es):** [`homelab::lan_speedtest`](../../site-modules/homelab/manifests/lan_speedtest.pp)

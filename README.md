@@ -68,6 +68,18 @@ All site-specific values (domains, LAN CIDRs, admin users/SSH keys, Git reposito
 * External **dead-man's-switch heartbeats** (Healthchecks.io) for 5-minute host liveness and nightly backup completion.
 * Nightly zero-downtime encrypted **Restic** backups (VictoriaMetrics instant snapshots, online SQLite backups of Home Assistant, Grafana, Homebox & Wallos, consistent PostgreSQL `pg_dump` + user files of **Nextcloud**, Scrypted LevelDB, AdGuard Home runtime config, automated `.lzf` backups of **all configured Hubitat hubs**, and **ASUS router `nvram.cfg` + `/jffs`**) to **Cloudflare R2** (plus an optional `local_lan` USB/NAS target), with weekly integrity checks and monthly automated SQLite/PostgreSQL restore drills.
 
+## Screenshots
+
+| Startpage Portal | Alertmanager Web UI |
+| :---: | :---: |
+| [![Homelab Startpage Portal](docs/images/portal.png)](docs/services/portal.md) | [![Homelab Alertmanager Web UI](docs/images/alertmanager.png)](docs/services/alertmanager.md) |
+
+| VictoriaMetrics VMUI | VictoriaLogs VMUI |
+| :---: | :---: |
+| [![VictoriaMetrics VMUI](docs/images/victoriametrics.png)](docs/services/victoriametrics.md) | [![VictoriaLogs VMUI](docs/images/victorialogs.png)](docs/services/victorialogs.md) |
+
+*More UI previews are embedded in the individual [per-service reference guides](docs/services/README.md).*
+
 ## Services
 
 | Service | Runtime | Local Split-DNS (`*.home.arpa`) / Port | Public Host (`*.example.com`) |

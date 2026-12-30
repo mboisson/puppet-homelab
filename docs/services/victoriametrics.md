@@ -2,6 +2,8 @@
 
 Single-node, low-RAM bare-metal time-series database replacing both Prometheus and InfluxDB. Scrapes all host, blackbox, Hubitat, and custom Prometheus targets via `/etc/victoriametrics/scrape.yml`, ingests InfluxDB line protocol natively (for HealthKit), and provides a built-in PromQL/MetricsQL explorer at `/vmui`.
 
+![VictoriaMetrics VMUI](../images/victoriametrics.png)
+
 ## Quick Reference
 
 - **Puppet class(es):** [`homelab::victoriametrics`](../../site-modules/homelab/manifests/victoriametrics.pp)

@@ -2,6 +2,8 @@
 
 Lightweight, bare-metal centralized log store with built-in LogsQL UI (`/select/vmui/`) and auto-provisioned Grafana datasource. Ships host `journald` via `systemd-journal-upload`, Docker container logs via a stdlib Python shipper, optional LAN syslog (UDP/TCP `:1514`), and Hubitat Elevation live WebSocket logs.
 
+![VictoriaLogs VMUI](../images/victorialogs.png)
+
 ## Quick Reference
 
 - **Puppet class(es):** [`homelab::victorialogs`](../../site-modules/homelab/manifests/victorialogs.pp)

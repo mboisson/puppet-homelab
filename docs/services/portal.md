@@ -2,6 +2,8 @@
 
 A zero-idle-RAM static startpage served directly by Caddy (`https://home.<local_domain>`, plus optional travel mode at `https://home.<domain>`) displaying grouped service cards, live status dots, host/NVMe/ISP/VPN telemetry via a read-only `/api/vm/query` proxy, an active Alertmanager banner via `/api/alerts`, `/` keyboard search, and dark/light themes.
 
+![Homelab Startpage Portal](../images/portal.png)
+
 ## Quick Reference
 
 - **Puppet class(es):** [`homelab::portal`](../../site-modules/homelab/manifests/portal.pp)

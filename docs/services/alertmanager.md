@@ -2,6 +2,8 @@
 
 Unified alert routing, deduplication, and timed silence engine (bare-metal Ubuntu APT, bound to `127.0.0.1:9093`) with a self-contained static Web UI at `alerts.<local_domain>`. Receives alerts from Grafana, `homelab-update-check`, `homelab-lan-watch`, `smartd`, SSH logins, and `puppet-homelab-sync`, delivering them via shared SMTP and optional Pushover.
 
+![Homelab Alertmanager Web UI](../images/alertmanager.png)
+
 ## Quick Reference
 
 - **Puppet class(es):** [`homelab::alertmanager`](../../site-modules/homelab/manifests/alertmanager.pp)
