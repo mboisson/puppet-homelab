@@ -12,6 +12,9 @@ class homelab::grafana (
   String[1] $admin_user                        = 'admin',
   Optional[String[1]] $admin_password          = undef,
   Hash[String[1], Hash] $users                 = {},
+  Boolean $provision_builtin_dashboards        = true,
+  String[1] $builtin_dashboards_folder         = 'Infrastructure',
+  Array[String[1]] $builtin_dashboards_exclude = [],
   Boolean $git_sync_enabled                    = false,
   String[1] $git_sync_repo_name                = 'homelab-dashboards',
   String[1] $git_sync_title                    = 'Homelab Dashboards',
@@ -230,6 +233,104 @@ class homelab::grafana (
       }
     } else {
       file { '/etc/grafana/provisioning/alerting/homelab-rules.yml':
+        ensure => absent,
+        notify => Service['grafana-server'],
+      }
+    }
+
+    # Pre-shipped general-interest dashboards (coexists cleanly with Grafana 12
+    # Git Sync for site-specific / custom dashboards in separate folders).
+    $builtin_dir = '/var/lib/grafana/dashboards/homelab'
+    $hubitat_active = (
+      lookup('homelab::hubitat2prom::enabled', Boolean, 'first', false) and
+      !empty(lookup('homelab::hubitat2prom::instances', Hash, 'deep', {}))
+    ) or !empty($homelab::hubitat_hubs)
+    $builtin_enabled_map = {
+      'homelab-overview' => true,
+      'network'          => ($alert_features['router'] or $alert_features['dns'] or $mon_enabled),
+      'dns'              => lookup('homelab::dns::enabled', Boolean, 'first', false),
+      'logs'             => $homelab::victorialogs::enabled,
+      'hubitat-health'   => $hubitat_active,
+      'apple-health'     => lookup('homelab::healthkit::enabled', Boolean, 'first', false),
+    }
+
+    if $provision_builtin_dashboards {
+      $portal_host       = lookup('homelab::portal::local_host', String[1], 'first', 'home')
+      $alertmanager_host = lookup('homelab::alertmanager::local_host', String[1], 'first', 'alerts')
+      $vm_host           = lookup('homelab::victoriametrics::local_host', String[1], 'first', 'vm')
+      $vl_host           = lookup('homelab::victorialogs::local_host', String[1], 'first', 'logs')
+      $dns_host          = lookup('homelab::dns::local_host', String[1], 'first', 'dns')
+      $router_host       = lookup('homelab::router::local_host', String[1], 'first', 'router')
+      $speed_host        = lookup('homelab::lan_speedtest::local_host', String[1], 'first', 'speed')
+      $hubitat_hosts     = $homelab::hubitat_hubs.filter |$_, $cfg| {
+        ($cfg['enabled'] != false) and ($cfg['local_host'] =~ String[1])
+      }
+      $hubitat_host      = empty($hubitat_hosts) ? {
+        true    => 'hubitat',
+        default => $hubitat_hosts[keys($hubitat_hosts)[0]]['local_host'],
+      }
+
+      file { '/var/lib/grafana/dashboards':
+        ensure  => directory,
+        owner   => 'root',
+        group   => 'grafana',
+        mode    => '0750',
+        require => Package['grafana'],
+      }
+
+      file { $builtin_dir:
+        ensure  => directory,
+        owner   => 'root',
+        group   => 'grafana',
+        mode    => '0750',
+        recurse => true,
+        purge   => true,
+        require => File['/var/lib/grafana/dashboards'],
+        notify  => Service['grafana-server'],
+      }
+
+      $builtin_enabled_map.each |$slug, $is_active| {
+        if $is_active and !($slug in $builtin_dashboards_exclude) {
+          $raw_json = file("homelab/grafana/dashboards/${slug}.json")
+          $rendered_json = $raw_json
+            .regsubst('http://home\.home\.arpa', "${local_scheme}://${portal_host}.${local_domain}", 'G')
+            .regsubst('http://alerts\.home\.arpa', "${local_scheme}://${alertmanager_host}.${local_domain}", 'G')
+            .regsubst('http://vm\.home\.arpa', "${local_scheme}://${vm_host}.${local_domain}", 'G')
+            .regsubst('http://logs\.home\.arpa', "${local_scheme}://${vl_host}.${local_domain}", 'G')
+            .regsubst('http://dns\.home\.arpa', "${local_scheme}://${dns_host}.${local_domain}", 'G')
+            .regsubst('http://routeur\.home\.arpa', "${local_scheme}://${router_host}.${local_domain}", 'G')
+            .regsubst('http://hubitat\.home\.arpa', "${local_scheme}://${hubitat_host}.${local_domain}", 'G')
+            .regsubst('http://speed\.home\.arpa', "${local_scheme}://${speed_host}.${local_domain}", 'G')
+
+          file { "${builtin_dir}/${slug}.json":
+            ensure  => file,
+            owner   => 'root',
+            group   => 'grafana',
+            mode    => '0640',
+            content => $rendered_json,
+            require => File[$builtin_dir],
+            notify  => Service['grafana-server'],
+          }
+        }
+      }
+
+      file { '/etc/grafana/provisioning/dashboards/homelab.yml':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'grafana',
+        mode    => '0640',
+        content => epp('homelab/grafana-dashboards.yml.epp', {
+          'folder'        => $builtin_dashboards_folder,
+          'dashboard_dir' => $builtin_dir,
+        }),
+        require => [
+          Package['grafana'],
+          File[$builtin_dir],
+        ],
+        notify  => Service['grafana-server'],
+      }
+    } else {
+      file { '/etc/grafana/provisioning/dashboards/homelab.yml':
         ensure => absent,
         notify => Service['grafana-server'],
       }

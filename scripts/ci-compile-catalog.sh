@@ -225,8 +225,12 @@ json_targets = %w[
   /etc/grafana/homelab-users.json
   /etc/grafana/homelab-gitsync.json
   /etc/grafana/homelab-alerting.json
+  /var/lib/grafana/dashboards/homelab/homelab-overview.json
+  /var/lib/grafana/dashboards/homelab/network.json
+  /var/lib/grafana/dashboards/homelab/dns.json
 ]
 if optional_enabled
+  json_targets << "/var/lib/grafana/dashboards/homelab/logs.json"
   json_targets << "/etc/homelab/homebox-provision.json"
   json_targets << "/etc/homelab/wallos-provision.json"
   json_targets << "/etc/homelab/nextcloud-provision.json"
@@ -246,6 +250,7 @@ yaml_targets = %w[
   /etc/grafana/provisioning/datasources/victoriametrics.yml
   /etc/grafana/provisioning/datasources/alertmanager.yml
   /etc/grafana/provisioning/alerting/homelab-rules.yml
+  /etc/grafana/provisioning/dashboards/homelab.yml
   /opt/homelab/homeassistant/compose.yml
 ]
 if optional_enabled
@@ -300,6 +305,7 @@ else
   abort "nextcloud blackbox probe should be omitted when disabled" if files["/etc/victoriametrics/scrape.yml"].include?(":8080")
   abort "victorialogs scrape/probe should be omitted when disabled" if files["/etc/victoriametrics/scrape.yml"].include?(":9428")
   abort "victorialogs Grafana datasource should not have content when disabled" if files.key?("/etc/grafana/provisioning/datasources/victorialogs.yml")
+  abort "logs built-in dashboard should be omitted when victorialogs is disabled" if files.key?("/var/lib/grafana/dashboards/homelab/logs.json")
   abort "hubitat-logs.json should not have content when disabled" if files.key?("/etc/homelab/hubitat-logs.json")
   abort "hubitat-export config.json should not have content when disabled" if files.key?("/etc/homelab/hubitat-export/config.json")
   abort "pushover_configs should be omitted from alertmanager.yml when disabled" if files["/etc/prometheus/alertmanager.yml"].include?("pushover_configs")

@@ -7,6 +7,9 @@ homelab::grafana::log_level: 'warn'
 homelab::grafana::root_url: "https://grafana.%{lookup('homelab::domain')}"
 homelab::grafana::admin_user: 'admin'
 homelab::grafana::users: {}
+homelab::grafana::provision_builtin_dashboards: true
+homelab::grafana::builtin_dashboards_folder: 'Infrastructure'
+homelab::grafana::builtin_dashboards_exclude: []
 homelab::grafana::git_sync_enabled: false
 homelab::grafana::git_sync_repo_name: 'homelab-dashboards'
 homelab::grafana::git_sync_title: 'Homelab Dashboards'

@@ -1,0 +1,2110 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "homelab-victoriametrics"
+        },
+        "enable": true,
+        "expr": "changes(node_boot_time_seconds[5m]) > 0",
+        "hide": false,
+        "iconColor": "#FF9830",
+        "name": "Redémarrage hôte",
+        "step": "60s",
+        "tagKeys": "instance",
+        "titleFormat": "Redémarrage hôte Homelab"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "homelab-victoriametrics"
+        },
+        "enable": true,
+        "expr": "resets(homelab_router_uptime_seconds[10m]) > 0",
+        "hide": false,
+        "iconColor": "#F2495C",
+        "name": "Redémarrage routeur",
+        "step": "60s",
+        "titleFormat": "Redémarrage routeur ASUS"
+      }
+    ]
+  },
+  "description": "Centralized VictoriaLogs explorer (host journald, Docker containers, Hubitat live logs, router syslog), VictoriaLogs health, Grafana/Alertmanager alerts, SSH/Fail2ban security, Puppet GitOps, and Restic/Hubitat backups.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [
+        "infra"
+      ],
+      "targetBlank": false,
+      "title": "Infrastructure",
+      "type": "dashboards"
+    },
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [
+        "homelab"
+      ],
+      "targetBlank": false,
+      "title": "All Dashboards",
+      "type": "dashboards"
+    },
+    {
+      "asDropdown": false,
+      "icon": "bolt",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": false,
+      "title": "Alerts",
+      "tooltip": "Grafana Alert Rules",
+      "type": "link",
+      "url": "/alerting/list"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": false,
+      "title": "Overview",
+      "tooltip": "Homelab Overview",
+      "type": "link",
+      "url": "/d/homelab-overview"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": false,
+      "title": "Network",
+      "tooltip": "Network — Router, WAN & VPN",
+      "type": "link",
+      "url": "/d/0SKqs7O4z"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": true,
+      "title": "VictoriaLogs",
+      "tooltip": "VictoriaLogs UI (LAN)",
+      "type": "link",
+      "url": "http://logs.home.arpa/select/vmui/"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": true,
+      "title": "Alertmanager",
+      "tooltip": "Alertmanager UI (LAN)",
+      "type": "link",
+      "url": "http://alerts.home.arpa"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": true,
+      "title": "Portal",
+      "tooltip": "Homelab Startpage (LAN)",
+      "type": "link",
+      "url": "http://home.home.arpa"
+    }
+  ],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 100,
+      "panels": [],
+      "title": "Aperçu & Santé VictoriaLogs",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Nombre total de lignes de logs conservées dans VictoriaLogs (rétention 90 j).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "id": 1,
+      "links": [
+        {
+          "targetBlank": true,
+          "title": "Ouvrir VictoriaLogs VMUI",
+          "url": "http://logs.home.arpa/select/vmui/"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(vl_storage_rows)",
+          "legendFormat": "Lignes",
+          "refId": "A"
+        }
+      ],
+      "title": "Lignes stockées (VL)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Débit actuel d'ingestion de logs (lignes par seconde, moyenne sur 5 min).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 50
+              },
+              {
+                "color": "red",
+                "value": 200
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(rate(vl_rows_ingested_total[5m]))",
+          "legendFormat": "Débit",
+          "refId": "A"
+        }
+      ],
+      "title": "Débit d'ingestion (lignes/s)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Nombre de lignes de niveau error/err/crit/alert/emerg sur la période sélectionnée.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 10
+              },
+              {
+                "color": "red",
+                "value": 500
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "level:~\"error|err|crit|alert|emerg\" | stats count() as errors",
+          "legendFormat": "Erreurs",
+          "queryType": "stats",
+          "refId": "A"
+        }
+      ],
+      "title": "Erreurs (période)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Nombre de lignes de niveau warn/warning sur la période sélectionnée.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 50
+              },
+              {
+                "color": "orange",
+                "value": 1000
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "level:~\"warn|warning\" | stats count() as warnings",
+          "legendFormat": "Avertissements",
+          "queryType": "stats",
+          "refId": "A"
+        }
+      ],
+      "title": "Avertissements (période)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Taille sur disque compressée des données VictoriaLogs (vs taille non compressée en survol).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 5368709120
+              },
+              {
+                "color": "red",
+                "value": 21474836480
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "id": 5,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(vl_compressed_data_size_bytes)",
+          "legendFormat": "Compressé",
+          "refId": "A"
+        }
+      ],
+      "title": "Stockage VictoriaLogs",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Erreurs internes et lignes rejetées par VictoriaLogs sur la période.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "id": 6,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "(sum(increase(vl_errors_total[$__range])) or vector(0)) + (sum(increase(vl_rows_dropped_total[$__range])) or vector(0))",
+          "instant": true,
+          "legendFormat": "Erreurs / Rejets",
+          "refId": "A"
+        }
+      ],
+      "title": "Erreurs / Rejets VL",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Débit d'ingestion VictoriaLogs par canal (journald, jsonline pour Docker/Hubitat, syslog_udp pour le routeur ASUS).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
+          },
+          "min": 0,
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 5
+      },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum by (type) (rate(vl_rows_ingested_total[5m]))",
+          "legendFormat": "{{type}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Débit d'ingestion par canal (lignes/s)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Évolution des erreurs et avertissements (toutes sources confondues) dans le temps.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 75,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "error"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "emerg"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "dark-red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "warning"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "yellow",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "warn"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 5
+      },
+      "id": 8,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "level:~\"error|err|crit|alert|emerg|warn|warning\" | stats by (level) count() as count",
+          "legendFormat": "{{level}}",
+          "queryType": "statsRange",
+          "refId": "A"
+        }
+      ],
+      "title": "Erreurs & Avertissements dans le temps",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 12
+      },
+      "id": 101,
+      "panels": [],
+      "title": "Alertes, Notifications, Sécurité & Opérations",
+      "type": "row"
+    },
+    {
+      "description": "Règles d'alerte Grafana actuellement en état Firing ou Pending.",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 13
+      },
+      "id": 9,
+      "links": [
+        {
+          "title": "Toutes les règles d'alerte",
+          "url": "/alerting/list"
+        },
+        {
+          "title": "Gérer les silences",
+          "url": "/alerting/silences"
+        },
+        {
+          "targetBlank": true,
+          "title": "Ouvrir Alertmanager",
+          "url": "http://alerts.home.arpa"
+        }
+      ],
+      "options": {
+        "alertInstanceLabelFilter": "",
+        "alertName": "",
+        "dashboardAlerts": false,
+        "groupBy": [],
+        "groupMode": "default",
+        "maxItems": 20,
+        "sortOrder": 1,
+        "stateFilter": {
+          "error": true,
+          "firing": true,
+          "noData": false,
+          "normal": false,
+          "pending": true
+        },
+        "viewMode": "list"
+      },
+      "title": "Alertes actives (Grafana)",
+      "type": "alertlist"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Alertes actives côté Prometheus Alertmanager (job=\"alertmanager\").",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "N/D",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 4,
+        "x": 12,
+        "y": 13
+      },
+      "id": 10,
+      "links": [
+        {
+          "targetBlank": true,
+          "title": "Ouvrir Alertmanager",
+          "url": "http://alerts.home.arpa"
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(alertmanager_alerts{state=\"active\"})",
+          "legendFormat": "Actives",
+          "refId": "A"
+        }
+      ],
+      "title": "Alertmanager : Actives",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Alertes supprimées / sous silence côté Alertmanager.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "N/D",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 4,
+        "x": 16,
+        "y": 13
+      },
+      "id": 11,
+      "links": [
+        {
+          "title": "Gérer les silences",
+          "url": "/alerting/silences"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(alertmanager_alerts{state=\"suppressed\"})",
+          "legendFormat": "Silences",
+          "refId": "A"
+        }
+      ],
+      "title": "Alertmanager : Silences",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Notifications échouées (Gmail / Pushover) sur la période sélectionnée.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 4,
+        "x": 20,
+        "y": 13
+      },
+      "id": 12,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(increase(alertmanager_notifications_failed_total[$__range]))",
+          "instant": true,
+          "legendFormat": "Échecs",
+          "refId": "A"
+        }
+      ],
+      "title": "Échecs notification",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Historique des alertes actives, sous silence et des notifications envoyées/échouées par Alertmanager.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "showPoints": "never"
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "id": 13,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum by (state) (alertmanager_alerts)",
+          "legendFormat": "Alertes ({{state}})",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum by (integration) (increase(alertmanager_notifications_total{integration=~\"email|pushover\"}[$__rate_interval]))",
+          "legendFormat": "Notif {{integration}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Historique Alertmanager (Alertes & Notifications)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Journaux systemd de Prometheus Alertmanager (routage, silences, envois Gmail/Pushover).",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "id": 14,
+      "links": [
+        {
+          "targetBlank": true,
+          "title": "Ouvrir Alertmanager",
+          "url": "http://alerts.home.arpa"
+        }
+      ],
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "_SYSTEMD_UNIT:=\"prometheus-alertmanager.service\" $search",
+          "maxLines": 300,
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Alertmanager & Notifications",
+      "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Connexions SSH interactives, refus d'authentification et bannissements Fail2ban.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "id": 15,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "(_SYSTEMD_UNIT:in(\"ssh.service\", \"fail2ban.service\") OR SYSLOG_IDENTIFIER:~\"sshd|sshd-session|fail2ban.*\") $search",
+          "maxLines": 300,
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Sécurité — SSH & Fail2ban",
+      "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Exécutions Puppet GitOps (puppet-homelab-sync), vérifications santé/mises à jour et détection de nouveaux appareils LAN.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 29
+      },
+      "id": 16,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "(_SYSTEMD_UNIT:~\"puppet-homelab-sync.*|homelab-update-check.*|homelab-lan-watch.*\" OR SYSLOG_IDENTIFIER:~\"puppet-homelab-sync|homelab-lan-watch\") $search",
+          "maxLines": 300,
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Opérations — Puppet GitOps, Santé & LAN Watch",
+      "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Sauvegardes nocturnes Restic (Cloudflare R2), vérifications mensuelles et export Git Hubitat.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 29
+      },
+      "id": 17,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "_SYSTEMD_UNIT:~\"homelab-backup.*|homelab-hubitat-export.*\" $search",
+          "maxLines": 300,
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Sauvegardes — Restic & Export Hubitat",
+      "type": "logs"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "id": 102,
+      "panels": [],
+      "title": "Triage global (Erreurs & Sources bruyantes)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Unités systemd produisant le plus grand volume de lignes sur la période (utile pour repérer les services verbeux).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlYlRd"
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 39
+      },
+      "id": 18,
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 14,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "_SYSTEMD_UNIT:* | stats by (_SYSTEMD_UNIT) count() as hits | sort by (hits desc) | limit 12",
+          "legendFormat": "{{_SYSTEMD_UNIT}}",
+          "queryType": "stats",
+          "refId": "A"
+        }
+      ],
+      "title": "Top unités systemd (volume)",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Top services, conteneurs Docker ou appareils/apps Hubitat émettant des erreurs ou avertissements.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-YlRd"
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 39
+      },
+      "id": 19,
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 14,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "level:~\"error|err|crit|alert|emerg|warn|warning\" | format \"<_SYSTEMD_UNIT><container><app_name>\" as target | filter target:* | stats by (target) count() as hits | sort by (hits desc) | limit 12",
+          "legendFormat": "{{target}}",
+          "queryType": "stats",
+          "refId": "A"
+        }
+      ],
+      "title": "Top erreurs & avertissements par source",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "homelab-victorialogs"
+      },
+      "description": "Flux global filtré par les variables Niveau ($level) et Recherche ($search).",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 46
+      },
+      "id": 20,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "editorMode": "code",
+          "expr": "level:~\"${level:raw}\" $search",
+          "maxLines": 500,
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Journal global filtré (Niveau & Recherche)",
+      "type": "logs"
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 56
+      },
+      "id": 103,
+      "panels": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "description": "Applications et appareils Hubitat émettant le plus d'avertissements ou d'erreurs.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "continuous-YlRd"
+              },
+              "decimals": 0,
+              "min": 0,
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 0,
+            "y": 57
+          },
+          "id": 21,
+          "links": [
+            {
+              "title": "Ouvrir Hub (Télémétrie)",
+              "url": "/d/n5BOX9e4z?${__url_time_range}"
+            },
+            {
+              "targetBlank": true,
+              "title": "Ouvrir Hubitat",
+              "url": "http://hubitat.home.arpa"
+            }
+          ],
+          "options": {
+            "displayMode": "gradient",
+            "minVizHeight": 14,
+            "minVizWidth": 0,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "showUnfilled": true,
+            "valueMode": "color"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "victoriametrics-logs-datasource",
+                "uid": "homelab-victorialogs"
+              },
+              "editorMode": "code",
+              "expr": "source:=\"hubitat\" level:~\"warn|error\" | stats by (app_name) count() as hits | sort by (hits desc) | limit 12",
+              "legendFormat": "{{app_name}}",
+              "queryType": "stats",
+              "refId": "A"
+            }
+          ],
+          "title": "Hubitat — Top avertissements & erreurs par app/appareil",
+          "type": "bargauge"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "description": "Volume de logs Hubitat dans le temps par niveau (info, warn, error, debug).",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 75,
+                "lineWidth": 1,
+                "showPoints": "never",
+                "stacking": {
+                  "group": "A",
+                  "mode": "normal"
+                }
+              },
+              "min": 0,
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 12,
+            "y": 57
+          },
+          "id": 22,
+          "options": {
+            "legend": {
+              "calcs": [
+                "sum",
+                "max"
+              ],
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "victoriametrics-logs-datasource",
+                "uid": "homelab-victorialogs"
+              },
+              "editorMode": "code",
+              "expr": "source:=\"hubitat\" | stats by (level) count() as count",
+              "legendFormat": "{{level}}",
+              "queryType": "statsRange",
+              "refId": "A"
+            }
+          ],
+          "title": "Hubitat — Volume par niveau",
+          "type": "timeseries"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "description": "Flux Hubitat en direct (filtré par Niveau Hubitat et Recherche).",
+          "gridPos": {
+            "h": 10,
+            "w": 24,
+            "x": 0,
+            "y": 64
+          },
+          "id": 23,
+          "options": {
+            "dedupStrategy": "none",
+            "enableLogDetails": true,
+            "prettifyLogMessage": false,
+            "showCommonLabels": false,
+            "showLabels": true,
+            "showTime": true,
+            "sortOrder": "Descending",
+            "wrapLogMessage": true
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "victoriametrics-logs-datasource",
+                "uid": "homelab-victorialogs"
+              },
+              "editorMode": "code",
+              "expr": "source:=\"hubitat\" level:~\"${hubitat_level:raw}\" $search",
+              "maxLines": 500,
+              "queryType": "instant",
+              "refId": "A"
+            }
+          ],
+          "title": "Journaux Hubitat (Apps & Appareils)",
+          "type": "logs"
+        }
+      ],
+      "title": "Hubitat (Apps & Appareils)",
+      "type": "row"
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 57
+      },
+      "id": 104,
+      "panels": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "description": "Volume de lignes par conteneur Docker sur la période.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "continuous-BlYlRd"
+              },
+              "decimals": 0,
+              "min": 0,
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 0,
+            "y": 58
+          },
+          "id": 24,
+          "options": {
+            "displayMode": "gradient",
+            "minVizHeight": 14,
+            "minVizWidth": 0,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "showUnfilled": true,
+            "valueMode": "color"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "victoriametrics-logs-datasource",
+                "uid": "homelab-victorialogs"
+              },
+              "editorMode": "code",
+              "expr": "source:=\"docker\" | stats by (container) count() as hits | sort by (hits desc)",
+              "legendFormat": "{{container}}",
+              "queryType": "stats",
+              "refId": "A"
+            }
+          ],
+          "title": "Volume de logs par conteneur Docker",
+          "type": "bargauge"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "description": "Évolution du volume de logs Docker dans le temps.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 75,
+                "lineWidth": 1,
+                "showPoints": "never",
+                "stacking": {
+                  "group": "A",
+                  "mode": "normal"
+                }
+              },
+              "min": 0,
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 12,
+            "y": 58
+          },
+          "id": 25,
+          "options": {
+            "legend": {
+              "calcs": [
+                "sum",
+                "max"
+              ],
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "victoriametrics-logs-datasource",
+                "uid": "homelab-victorialogs"
+              },
+              "editorMode": "code",
+              "expr": "source:=\"docker\" container:~\"${container:raw}\" | stats by (container) count() as count",
+              "legendFormat": "{{container}}",
+              "queryType": "statsRange",
+              "refId": "A"
+            }
+          ],
+          "title": "Logs Docker dans le temps",
+          "type": "timeseries"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "description": "Journaux des conteneurs Docker (filtrés par Conteneur et Recherche).",
+          "gridPos": {
+            "h": 10,
+            "w": 24,
+            "x": 0,
+            "y": 65
+          },
+          "id": 26,
+          "options": {
+            "dedupStrategy": "none",
+            "enableLogDetails": true,
+            "prettifyLogMessage": false,
+            "showCommonLabels": false,
+            "showLabels": true,
+            "showTime": true,
+            "sortOrder": "Descending",
+            "wrapLogMessage": true
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "victoriametrics-logs-datasource",
+                "uid": "homelab-victorialogs"
+              },
+              "editorMode": "code",
+              "expr": "source:=\"docker\" container:~\"${container:raw}\" $search",
+              "maxLines": 500,
+              "queryType": "instant",
+              "refId": "A"
+            }
+          ],
+          "title": "Journaux Docker (Conteneur sélectionné)",
+          "type": "logs"
+        }
+      ],
+      "title": "Conteneurs Docker",
+      "type": "row"
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 58
+      },
+      "id": 105,
+      "panels": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "description": "Router syslog volume by service (hostapd, dnsmasq, kernel, dropbear, etc.).",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 75,
+                "lineWidth": 1,
+                "showPoints": "never",
+                "stacking": {
+                  "group": "A",
+                  "mode": "normal"
+                }
+              },
+              "min": 0,
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 0,
+            "y": 59
+          },
+          "id": 27,
+          "links": [
+            {
+              "title": "Open Network",
+              "url": "/d/0SKqs7O4z?${__url_time_range}"
+            },
+            {
+              "targetBlank": true,
+              "title": "Open Router",
+              "url": "http://routeur.home.arpa"
+            }
+          ],
+          "options": {
+            "legend": {
+              "calcs": [
+                "sum",
+                "max"
+              ],
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "victoriametrics-logs-datasource",
+                "uid": "homelab-victorialogs"
+              },
+              "editorMode": "code",
+              "expr": "app_name:* hostname:* | stats by (app_name) count() as count",
+              "legendFormat": "{{app_name}}",
+              "queryType": "statsRange",
+              "refId": "A"
+            }
+          ],
+          "title": "Router Syslog Over Time",
+          "type": "timeseries"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "description": "Most active services in router syslog.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "continuous-BlYlRd"
+              },
+              "decimals": 0,
+              "min": 0,
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 12,
+            "y": 59
+          },
+          "id": 28,
+          "options": {
+            "displayMode": "gradient",
+            "minVizHeight": 14,
+            "minVizWidth": 0,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "showUnfilled": true,
+            "valueMode": "color"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "victoriametrics-logs-datasource",
+                "uid": "homelab-victorialogs"
+              },
+              "editorMode": "code",
+              "expr": "app_name:* hostname:* | stats by (app_name) count() as hits | sort by (hits desc) | limit 12",
+              "legendFormat": "{{app_name}}",
+              "queryType": "stats",
+              "refId": "A"
+            }
+          ],
+          "title": "Top Router Syslog Services",
+          "type": "bargauge"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "homelab-victorialogs"
+          },
+          "description": "Syslog stream received from the router.",
+          "gridPos": {
+            "h": 10,
+            "w": 24,
+            "x": 0,
+            "y": 66
+          },
+          "id": 29,
+          "options": {
+            "dedupStrategy": "none",
+            "enableLogDetails": true,
+            "prettifyLogMessage": false,
+            "showCommonLabels": false,
+            "showLabels": true,
+            "showTime": true,
+            "sortOrder": "Descending",
+            "wrapLogMessage": true
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "victoriametrics-logs-datasource",
+                "uid": "homelab-victorialogs"
+              },
+              "editorMode": "code",
+              "expr": "app_name:* hostname:* $search",
+              "maxLines": 500,
+              "queryType": "instant",
+              "refId": "A"
+            }
+          ],
+          "title": "Router Syslog Stream",
+          "type": "logs"
+        }
+      ],
+      "title": "Router (Syslog)",
+      "type": "row"
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 40,
+  "tags": [
+    "homelab",
+    "infra"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "selected": true,
+          "text": "Errors & Warnings",
+          "value": "error|err|crit|alert|emerg|warn|warning"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Level",
+        "multi": false,
+        "name": "level",
+        "options": [
+          {
+            "selected": true,
+            "text": "Errors & Warnings",
+            "value": "error|err|crit|alert|emerg|warn|warning"
+          },
+          {
+            "selected": false,
+            "text": "Errors only",
+            "value": "error|err|crit|alert|emerg"
+          },
+          {
+            "selected": false,
+            "text": "All levels",
+            "value": ".*"
+          }
+        ],
+        "query": "Errors & Warnings : error|err|crit|alert|emerg|warn|warning, Errors only : error|err|crit|alert|emerg, All levels : .*",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "Warn & Error",
+          "value": "warn|error"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Hubitat Level",
+        "multi": false,
+        "name": "hubitat_level",
+        "options": [
+          {
+            "selected": true,
+            "text": "Warn & Error",
+            "value": "warn|error"
+          },
+          {
+            "selected": false,
+            "text": "Error only",
+            "value": "error"
+          },
+          {
+            "selected": false,
+            "text": "All",
+            "value": ".*"
+          }
+        ],
+        "query": "Warn & Error : warn|error, Error only : error, All : .*",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "homelab-victoriametrics"
+        },
+        "definition": "label_values(homelab_container_running, container)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Docker Container",
+        "multi": false,
+        "name": "container",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(homelab_container_running, container)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "hide": 0,
+        "label": "Search",
+        "name": "search",
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ],
+        "query": "",
+        "skipUrlSync": false,
+        "type": "textbox"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Logs, Alerts & Security",
+  "uid": "logs"
+}

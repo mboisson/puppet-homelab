@@ -1,6 +1,6 @@
 # Grafana OSS, Alert Rules & Dashboard Provisioning
 
-Installs Grafana OSS from `apt.grafana.com`, auto-provisions VictoriaMetrics, Alertmanager, and VictoriaLogs datasources, provisions local users, ships 25+ Hiera-driven declarative alert rules (`data/services/alerts.yaml`) routed to Alertmanager, and supports Grafana 12 native bidirectional Git Sync for custom dashboards.
+Installs Grafana OSS from `apt.grafana.com`, auto-provisions VictoriaMetrics, Alertmanager, and VictoriaLogs datasources, provisions local users, ships 25+ Hiera-driven declarative alert rules (`data/services/alerts.yaml`) routed to Alertmanager, **provisions 6 curated built-in general-interest dashboards** (automatically feature-gated and rewritten with your site's `local_domain` URLs), and supports **Grafana 12 native bidirectional Git Sync** simultaneously for your own custom/personal dashboards.
 
 ## Quick Reference
 
@@ -12,8 +12,9 @@ Installs Grafana OSS from `apt.grafana.com`, auto-provisions VictoriaMetrics, Al
 ## Main Configuration Options
 
 - **`homelab::grafana::admin_user` / `admin_password` / `users`:** Local Grafana admin account and additional provisioned users.
+- **`homelab::grafana::provision_builtin_dashboards` / `builtin_dashboards_folder` / `builtin_dashboards_exclude`:** Pre-shipped general-interest dashboards (`homelab-overview`, `network`, `dns`, `logs`, `hubitat-health`, `apple-health`), automatically gated by enabled services and served alongside Git Sync custom dashboards.
 - **`homelab::grafana::provision_alert_rules` / `alert_groups`:** Declarative PromQL alert rules deep-merged from `data/services/alerts.yaml` with automatic feature gating and customizable thresholds.
-- **`homelab::grafana::git_sync_enabled` / `git_sync_github_url`:** Enable bidirectional Git Sync with your own dashboards repository.
+- **`homelab::grafana::git_sync_enabled` / `git_sync_github_url`:** Enable bidirectional Git Sync with your own custom/site-specific dashboards repository (coexists cleanly with pre-shipped dashboards).
 - **`homelab::grafana::enable_smtp`:** Reuses shared `homelab::notifications` SMTP credentials automatically.
 
 ### Example Site Override
@@ -38,6 +39,9 @@ homelab::grafana::alert_disk_percent: 85
 | `homelab::grafana::admin_user` | `String[1]` | `'admin'` | Initial Grafana admin username. |
 | `homelab::grafana::admin_password` | `Optional[String[1]]` | `undef` | Initial Grafana admin password (encrypted in `secrets.eyaml`). |
 | `homelab::grafana::users` | `Hash[String[1], Hash]` | `{}` | Hash of additional Grafana users (`name`, `email`, `role`, `is_grafana_admin`, `password`). |
+| `homelab::grafana::provision_builtin_dashboards` | `Boolean` | `true` | Provision pre-shipped general-interest dashboards (`homelab-overview`, `network`, `dns`, `logs`, `hubitat-health`, `apple-health`) into `/var/lib/grafana/dashboards/homelab`, gated by enabled services. |
+| `homelab::grafana::builtin_dashboards_folder` | `String[1]` | `'Infrastructure'` | Target Grafana folder for pre-shipped built-in dashboards. |
+| `homelab::grafana::builtin_dashboards_exclude` | `Array[String[1]]` | `[]` | Built-in dashboard slugs to omit (e.g., if managing a customized fork of that dashboard via Git Sync). |
 | `homelab::grafana::git_sync_enabled` | `Boolean` | `false` | Enable Grafana 12 native bidirectional Git Sync. |
 | `homelab::grafana::git_sync_repo_name` | `String[1]` | `'homelab-dashboards'` | Internal Grafana provisioning repository name. |
 | `homelab::grafana::git_sync_title` | `String[1]` | `'Homelab Dashboards'` | Display title shown in Grafana Git Sync UI. |

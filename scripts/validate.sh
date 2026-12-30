@@ -288,6 +288,21 @@ if autoinstall_file.exists():
             print("  Autoinstall & cloud-init schema OK.")
         else:
             print("  Autoinstall structure OK (cloud-init schema runs in CI).")
+# 4h. Validate shipped built-in Grafana dashboard JSON files
+builtin_dash_dir = root / "site-modules/homelab/files/grafana/dashboards"
+if builtin_dash_dir.exists():
+    import json as _json
+    dash_files = sorted(builtin_dash_dir.glob("*.json"))
+    seen_uids = set()
+    for df in dash_files:
+        doc = _json.loads(df.read_text(encoding="utf-8"))
+        uid = doc.get("uid", "")
+        if not uid or uid in seen_uids:
+            raise SystemExit(f"ERROR: Missing or duplicate built-in dashboard UID in {df}: {uid!r}")
+        seen_uids.add(uid)
+        if doc.get("id") is not None:
+            raise SystemExit(f"ERROR: Built-in dashboard {df} must have id=null")
+    print(f"  Built-in Grafana dashboards OK: {len(dash_files)} dashboards")
 PY
 
 echo "==> 5. Running Python unit tests..."
