@@ -341,7 +341,7 @@
       }
 
       // WAN & optional VPN bridge connectivity tile (driven by config.json)
-      const telCfg = (CONFIG && CONFIG.telemetry) || {};
+      const telCfg = (portalConfig && portalConfig.telemetry) || {};
       const wanTarget = telCfg.wan_probe_target || "1.1.1.1";
       const wanLabel = telCfg.wan_probe_label || (wanTarget + " WAN");
       const vpnTarget = telCfg.vpn_probe_target || null;
