@@ -41,3 +41,22 @@ homelab::hubitat_export::export_hub_details: true
 homelab::hubitat_export::redact_secrets: true
 homelab::hubitat_export::max_age_hours: 36
 homelab::hubitat_export::hubs: {}
+
+# Hubitat Elevation static & live behavioral diagnostics runner
+homelab::hubitat_diagnostics::repo_url: ~
+homelab::hubitat_diagnostics::repo_branch: 'main'
+homelab::hubitat_diagnostics::install_dir: '/opt/hubitat-diagnostics'
+homelab::hubitat_diagnostics::entrypoint: 'run_diagnostics.py'
+homelab::hubitat_diagnostics::deploy_key_path: '/etc/homelab/hubitat-diagnostics/deploy_key'
+homelab::hubitat_diagnostics::deploy_key_content: ~
+homelab::hubitat_diagnostics::auto_pull: true
+homelab::hubitat_diagnostics::run_schedule: '*-*-* 03,09,15,21:30:00'
+homelab::hubitat_diagnostics::config_dir: '/var/lib/homelab-hubitat-export/repo'
+homelab::hubitat_diagnostics::config_branch: ~
+homelab::hubitat_diagnostics::mode: 'all'
+homelab::hubitat_diagnostics::window: '48h'
+homelab::hubitat_diagnostics::step: '2m'
+homelab::hubitat_diagnostics::max_age_hours: 12
+homelab::hubitat_diagnostics::alert_on_fail: true
+homelab::hubitat_diagnostics::alert_severity: 'warning'
+homelab::hubitat_diagnostics::ignored_checks: []

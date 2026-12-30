@@ -113,6 +113,7 @@ EXPECTED_CLASSES=(
   "homelab::nextcloud"
   "homelab::hubitat2prom"
   "homelab::hubitat_export"
+  "homelab::hubitat_diagnostics"
   "homelab::monitoring"
   "homelab::router"
   "homelab::alertmanager"
@@ -147,6 +148,8 @@ homelab::lan_speedtest::enabled: ${optional_enabled}
 homelab::nextcloud::enabled: ${optional_enabled}
 homelab::victorialogs::enabled: ${optional_enabled}
 homelab::hubitat_export::enabled: ${optional_enabled}
+homelab::hubitat_diagnostics::enabled: ${optional_enabled}
+homelab::hubitat_diagnostics::repo_url: 'https://github.com/example/hubitat-diagnostics.git'
 homelab::router::enabled: ${optional_enabled}
 homelab::notifications::pushover_enabled: ${optional_enabled}
 homelab::alertmanager::pushover_enabled: ${optional_enabled}
@@ -237,6 +240,7 @@ if optional_enabled
   json_targets << "/etc/homelab/router.json"
   json_targets << "/etc/homelab/hubitat-logs.json"
   json_targets << "/etc/homelab/hubitat-export/config.json"
+  json_targets << "/etc/homelab/hubitat-diagnostics/config.json"
 end
 json_targets.each do |path|
   abort "Missing rendered JSON file in catalog: #{path}" unless files.key?(path)
@@ -308,6 +312,7 @@ else
   abort "logs built-in dashboard should be omitted when victorialogs is disabled" if files.key?("/var/lib/grafana/dashboards/homelab/logs.json")
   abort "hubitat-logs.json should not have content when disabled" if files.key?("/etc/homelab/hubitat-logs.json")
   abort "hubitat-export config.json should not have content when disabled" if files.key?("/etc/homelab/hubitat-export/config.json")
+  abort "hubitat-diagnostics config.json should not have content when disabled" if files.key?("/etc/homelab/hubitat-diagnostics/config.json")
   abort "pushover_configs should be omitted from alertmanager.yml when disabled" if files["/etc/prometheus/alertmanager.yml"].include?("pushover_configs")
   upd_cfg = JSON.parse(files["/etc/homelab/update-alerts.json"])
   abort "optional_docker_containers should be empty when disabled" unless (upd_cfg["optional_docker_containers"] || []).empty?
@@ -443,6 +448,7 @@ known_metric_prefixes = (
     "node_", "probe_", "up", "zigbeestatus", "cpu5min", "freememory",
     "isp_speedtest_", "homelab_container_", "homelab_nvme_", "homelab_disk_",
     "homelab_ata_", "homelab_backup_", "homelab_puppet_sync_", "homelab_router_",
+    "homelab_hubitat_diag_",
     "lan_devices_",
 )
 promql_funcs = {"max", "min", "sum", "avg", "abs", "rate", "increase", "time", "by", "without"}

@@ -196,11 +196,12 @@ class homelab::grafana (
       }
     }
 
-    $alert_backup_max_age_hours  = lookup('homelab::backup::max_age_hours', Integer[1], 'first', 36)
-    $alert_router_temp_celsius   = lookup('homelab::router::alert_temp_celsius', Integer[50, 105], 'first', 85)
-    $alert_expected_aimesh_nodes = lookup('homelab::router::expected_aimesh_nodes', Integer[0], 'first', 0)
-    $local_scheme                = $homelab::local_scheme
-    $local_domain                = $homelab::local_domain
+    $alert_backup_max_age_hours       = lookup('homelab::backup::max_age_hours', Integer[1], 'first', 36)
+    $alert_router_temp_celsius        = lookup('homelab::router::alert_temp_celsius', Integer[50, 105], 'first', 85)
+    $alert_expected_aimesh_nodes      = lookup('homelab::router::expected_aimesh_nodes', Integer[0], 'first', 0)
+    $alert_hubitat_diag_max_age_hours = lookup('homelab::hubitat_diagnostics::max_age_hours', Integer[1], 'first', 12)
+    $local_scheme                     = $homelab::local_scheme
+    $local_domain                     = $homelab::local_domain
 
     $mon_enabled = lookup('homelab::monitoring::enabled', Boolean, 'first', false)
     $bb_enabled  = $mon_enabled and lookup('homelab::monitoring::enable_blackbox_exporter', Boolean, 'first', false)
@@ -214,6 +215,7 @@ class homelab::grafana (
       'blackbox_http'         => $bb_enabled,
       'dns'                   => $bb_enabled and lookup('homelab::dns::enabled', Boolean, 'first', false),
       'hubitat'               => !empty(lookup('homelab::hubitat2prom::instances', Hash, 'deep', {})),
+      'hubitat_diagnostics'   => lookup('homelab::hubitat_diagnostics::enabled', Boolean, 'first', false),
       'router'                => lookup('homelab::router::enabled', Boolean, 'first', false),
       'speedtest'             => $mon_enabled and lookup('homelab::monitoring::enable_speedtest', Boolean, 'first', false),
     }

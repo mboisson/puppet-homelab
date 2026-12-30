@@ -1,0 +1,482 @@
+<%- |
+  String[1] $config_file,
+| -%>
+#!/usr/bin/env python3
+"""Sync and run an external Hubitat Elevation diagnostics suite, export
+Prometheus textfile metrics, and push detailed failure alerts to Alertmanager.
+
+Managed by Puppet (homelab::hubitat_diagnostics).
+
+Usage:
+  homelab-hubitat-diagnostics [--status] [--dry-run] [--no-pull] [--strict]
+                              [--mode all|static|behavioral] [--window 48h]
+                              [--step 2m] [--check SUBSTR] [-v]
+"""
+
+import argparse
+import datetime
+import fcntl
+import json
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+CONFIG_PATH = pathlib.Path("<%= $config_file %>")
+LOCK_FILE = pathlib.Path("/run/lock/homelab-hubitat-diagnostics.lock")
+
+STATUS_NUMERIC = {
+    "PASS": 0,
+    "WARN": 1,
+    "FAIL": 2,
+    "ERROR": 3,
+    "NO_EVENTS": -1,
+    "IGNORED": -2,
+}
+
+
+def _escape_prom_label(val: str) -> str:
+    return str(val).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+
+
+def atomic_write(path: pathlib.Path, content: str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def build_git_env(cfg: dict) -> dict:
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    repo_url = str(cfg.get("repo_url") or "")
+    if repo_url.startswith(("git@", "ssh://")):
+        ssh_parts = ["ssh", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes"]
+        key_path = cfg.get("deploy_key_path")
+        if key_path and os.path.isfile(key_path):
+            ssh_parts.extend(["-i", str(key_path)])
+        kh = cfg.get("known_hosts_file")
+        if kh and os.path.isfile(kh):
+            ssh_parts.extend(["-o", f"UserKnownHostsFile={kh}", "-o", "StrictHostKeyChecking=yes"])
+        env["GIT_SSH_COMMAND"] = " ".join(ssh_parts)
+    return env
+
+
+def sync_repo(cfg: dict) -> tuple:
+    """Clone or fast-forward/reset the diagnostics repository. Returns (ok, message)."""
+    repo_url = cfg.get("repo_url")
+    if not repo_url:
+        return False, "repo_url is not configured"
+    install_dir = pathlib.Path(cfg["install_dir"])
+    branch = str(cfg.get("repo_branch") or "main")
+    env = build_git_env(cfg)
+
+    if not (install_dir / ".git").is_dir():
+        install_dir.parent.mkdir(parents=True, exist_ok=True)
+        res = subprocess.run(
+            ["git", "clone", "--branch", branch, "--single-branch", repo_url, str(install_dir)],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=120,
+        )
+        if res.returncode != 0:
+            return False, f"git clone failed: {(res.stderr or res.stdout).strip()[:300]}"
+        return True, "cloned"
+
+    if not cfg.get("auto_pull", True):
+        return True, "auto_pull disabled"
+
+    fetch = subprocess.run(
+        ["git", "-C", str(install_dir), "fetch", "--prune", "origin", branch],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    if fetch.returncode != 0:
+        return False, f"git fetch failed (continuing with existing checkout): {(fetch.stderr or fetch.stdout).strip()[:200]}"
+
+    reset = subprocess.run(
+        ["git", "-C", str(install_dir), "reset", "--hard", f"origin/{branch}"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+    if reset.returncode != 0:
+        return False, f"git reset failed: {(reset.stderr or reset.stdout).strip()[:200]}"
+    return True, "updated"
+
+
+def materialize_config_dir(cfg: dict, tmp_root: str) -> tuple:
+    """Prepare a clean read-only Hubitat config directory.
+
+    If config_branch is set and config_dir is a Git repository, extracts that
+    branch via `git archive` into tmp_root so homelab-hubitat-export's working
+    tree is never touched.
+    """
+    src = pathlib.Path(str(cfg.get("config_dir") or ""))
+    branch = cfg.get("config_branch")
+    if branch and (src / ".git").is_dir():
+        out_dir = pathlib.Path(tmp_root) / "hubitat-config"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        tar_path = pathlib.Path(tmp_root) / "export.tar"
+        res = subprocess.run(
+            ["git", "-C", str(src), "archive", "--format=tar", "-o", str(tar_path), str(branch)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"git archive {branch!r} from {src} failed: {(res.stderr or res.stdout).strip()}")
+        extract = subprocess.run(
+            ["tar", "-xf", str(tar_path), "-C", str(out_dir)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if extract.returncode != 0:
+            raise RuntimeError(f"tar extract failed: {(extract.stderr or extract.stdout).strip()}")
+        return out_dir, f"{src}@{branch}"
+    return src, str(src)
+
+
+def summarize_results(raw_results: list, ignored_checks: set) -> dict:
+    """Classify check results, separating ignored checks from active failures."""
+    counts = {
+        "pass": 0,
+        "warn": 0,
+        "fail": 0,
+        "error": 0,
+        "no_events": 0,
+        "ignored": 0,
+    }
+    failing = []
+    warnings = []
+    normalized = []
+
+    for item in raw_results:
+        cid = str(item.get("check_id") or "")
+        cat = str(item.get("category") or "unknown")
+        title = str(item.get("title") or cid)
+        raw_status = str(item.get("status") or "ERROR").upper()
+        summary = str(item.get("summary") or "")
+        details = [str(d) for d in (item.get("details") or [])]
+
+        effective_status = "IGNORED" if cid in ignored_checks else raw_status
+        key = effective_status.lower()
+        if key in counts:
+            counts[key] += 1
+        else:
+            counts["error"] += 1
+
+        entry = {
+            "check_id": cid,
+            "category": cat,
+            "title": title,
+            "status": effective_status,
+            "raw_status": raw_status,
+            "summary": summary,
+            "details": details[:10],
+            "rule_ids": item.get("rule_ids") or [],
+        }
+        normalized.append(entry)
+        if effective_status in ("FAIL", "ERROR"):
+            failing.append(entry)
+        elif effective_status == "WARN":
+            warnings.append(entry)
+
+    return {
+        "counts": counts,
+        "failing": failing,
+        "warnings": warnings,
+        "results": normalized,
+    }
+
+
+def render_prometheus_metrics(report: dict) -> str:
+    """Render Prometheus textfile metrics for node_exporter."""
+    lines = [
+        "# HELP homelab_hubitat_diag_last_run_timestamp Unix timestamp of the last hubitat-diagnostics run.",
+        "# TYPE homelab_hubitat_diag_last_run_timestamp gauge",
+        f"homelab_hubitat_diag_last_run_timestamp {float(report.get('timestamp', 0)):.3f}",
+        "# HELP homelab_hubitat_diag_runner_ok 1 if hubitat-diagnostics completed and produced a valid report, 0 on runner error.",
+        "# TYPE homelab_hubitat_diag_runner_ok gauge",
+        f"homelab_hubitat_diag_runner_ok {1 if report.get('runner_ok') else 0}",
+        "# HELP homelab_hubitat_diag_pull_ok 1 if git sync of the diagnostics repo succeeded, 0 otherwise.",
+        "# TYPE homelab_hubitat_diag_pull_ok gauge",
+        f"homelab_hubitat_diag_pull_ok {1 if report.get('pull_ok', True) else 0}",
+        "# HELP homelab_hubitat_diag_duration_seconds Execution time of the last diagnostics run in seconds.",
+        "# TYPE homelab_hubitat_diag_duration_seconds gauge",
+        f"homelab_hubitat_diag_duration_seconds {float(report.get('duration_seconds', 0)):.3f}",
+        "# HELP homelab_hubitat_diag_failing_checks Number of active non-ignored FAIL or ERROR diagnostic checks.",
+        "# TYPE homelab_hubitat_diag_failing_checks gauge",
+        f"homelab_hubitat_diag_failing_checks {len(report.get('failing') or [])}",
+        "# HELP homelab_hubitat_diag_checks_total Number of diagnostic checks by outcome status.",
+        "# TYPE homelab_hubitat_diag_checks_total gauge",
+    ]
+    counts = report.get("counts") or {}
+    for st in ("pass", "warn", "fail", "error", "no_events", "ignored"):
+        lines.append(f'homelab_hubitat_diag_checks_total{{status="{st}"}} {int(counts.get(st, 0))}')
+
+    results = report.get("results") or []
+    if results:
+        lines.extend([
+            "# HELP homelab_hubitat_diag_check_status Per-check diagnostic status (0=PASS, 1=WARN, 2=FAIL, 3=ERROR, -1=NO_EVENTS, -2=IGNORED).",
+            "# TYPE homelab_hubitat_diag_check_status gauge",
+        ])
+        for r in results:
+            cid = _escape_prom_label(r.get("check_id") or "")
+            cat = _escape_prom_label(r.get("category") or "")
+            val = STATUS_NUMERIC.get(str(r.get("status") or "ERROR").upper(), 3)
+            lines.append(f'homelab_hubitat_diag_check_status{{check_id="{cid}",category="{cat}"}} {val}')
+
+    return "\n".join(lines) + "\n"
+
+
+def build_alertmanager_payload(report: dict, cfg: dict, now_dt: datetime.datetime | None = None) -> list:
+    """Build Alertmanager v2 payload to fire on failures or resolve when clean."""
+    now = now_dt or datetime.datetime.now(datetime.timezone.utc)
+    host = socket.gethostname()
+    severity = str(cfg.get("alert_severity") or "warning")
+    max_age_h = max(1, int(cfg.get("max_age_hours") or 12))
+    failing = report.get("failing") or []
+    runner_ok = bool(report.get("runner_ok"))
+    is_firing = (not runner_ok) or (len(failing) > 0)
+
+    labels = {
+        "alertname": "HomelabHubitatDiagnosticsIssue",
+        "severity": severity,
+        "category": "hubitat",
+        "host": host,
+        "source": "homelab-hubitat-diagnostics",
+    }
+
+    if not runner_ok:
+        summary = "Hubitat diagnostics runner failed to execute"
+        desc = f"Runner error: {report.get('error') or 'unknown error'}. Inspect with: homelab logs hubitat-diag 80"
+    elif failing:
+        summary = f"Hubitat diagnostics reported {len(failing)} failing check(s)"
+        bullet_lines = []
+        for f_item in failing[:10]:
+            bullet_lines.append(f"- [{f_item['status']}] {f_item['title']}: {f_item['summary']}")
+            for det in (f_item.get("details") or [])[:2]:
+                bullet_lines.append(f"    {det}")
+        if len(failing) > 10:
+            bullet_lines.append(f"- ... (+{len(failing) - 10} more failing check(s))")
+        bullet_lines.append("Inspect full output with: homelab hubitat-diag --status")
+        desc = "\n".join(bullet_lines)
+    else:
+        summary = "Hubitat diagnostics checks are all passing"
+        desc = "All active Hubitat static and behavioral checks passed."
+
+    ends_at = (now + datetime.timedelta(hours=max_age_h)) if is_firing else now
+    return [
+        {
+            "labels": labels,
+            "annotations": {
+                "summary": summary,
+                "description": desc,
+            },
+            "startsAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "endsAt": ends_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+    ]
+
+
+def push_alertmanager(am_url: str, payload: list) -> None:
+    url = am_url.rstrip("/") + "/api/v2/alerts"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        if not (200 <= resp.status < 300):
+            raise RuntimeError(f"Alertmanager HTTP {resp.status}")
+
+
+def print_status_report(status_path: pathlib.Path) -> int:
+    if not status_path.is_file():
+        print(f"No diagnostics report found at {status_path} yet. Run: homelab hubitat-diag")
+        return 1
+    report = json.loads(status_path.read_text(encoding="utf-8"))
+    ts = report.get("generated_at") or "unknown"
+    c = report.get("counts") or {}
+    print(f"Hubitat Diagnostics Report ({ts}, duration={report.get('duration_seconds', 0):.1f}s)")
+    print(f"  Config source : {report.get('config_source', '?')}")
+    print(f"  Runner status : {'OK' if report.get('runner_ok') else 'ERROR'} (repo sync: {'OK' if report.get('pull_ok') else 'WARN'})")
+    if report.get("error"):
+        print(f"  Runner error  : {report['error']}")
+    print(
+        f"  Summary       : {c.get('pass', 0)} PASS | {c.get('fail', 0)} FAIL | "
+        f"{c.get('warn', 0)} WARN | {c.get('no_events', 0)} NO_EVENTS | "
+        f"{c.get('error', 0)} ERROR | {c.get('ignored', 0)} IGNORED"
+    )
+    for item in report.get("failing") or []:
+        print(f"  [{item['status']:5s}] {item['title']}: {item['summary']}")
+        for d in (item.get("details") or [])[:5]:
+            print(f"          - {d}")
+    for item in report.get("warnings") or []:
+        print(f"  [WARN ] {item['title']}: {item['summary']}")
+    return 0 if (report.get("runner_ok") and not report.get("failing")) else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Run configured Hubitat diagnostics suite and publish metrics/alerts.")
+    ap.add_argument("--config", default=str(CONFIG_PATH), help="Path to runner config JSON")
+    ap.add_argument("--status", action="store_true", help="Print the latest cached report without running diagnostics")
+    ap.add_argument("--dry-run", action="store_true", help="Run checks without writing metrics/state or pushing alerts")
+    ap.add_argument("--no-alert", action="store_true", help="Skip Alertmanager push")
+    ap.add_argument("--no-pull", action="store_true", help="Skip git fetch/reset before running")
+    ap.add_argument("--strict", action="store_true", help="Exit 1 when any active diagnostic check fails")
+    ap.add_argument("--mode", choices=["all", "static", "behavioral"], default=None)
+    ap.add_argument("--window", default=None)
+    ap.add_argument("--step", default=None)
+    ap.add_argument("--check", default=None)
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+
+    cfg = json.loads(pathlib.Path(args.config).read_text(encoding="utf-8"))
+    status_path = pathlib.Path(cfg["status_file"])
+    textfile_path = pathlib.Path(cfg["textfile_path"])
+
+    if args.status:
+        return print_status_report(status_path)
+
+    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    lock_fh = open(LOCK_FILE, "w", encoding="utf-8")
+    try:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("Another homelab-hubitat-diagnostics run is already in progress.", file=sys.stderr)
+        return 0
+
+    t0 = time.monotonic()
+    now_ts = time.time()
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    pull_ok = True
+    pull_msg = "skipped"
+    runner_ok = False
+    error_msg = None
+    config_source = str(cfg.get("config_dir") or "")
+    summary_data = {"counts": {}, "failing": [], "warnings": [], "results": []}
+
+    try:
+        if not args.no_pull:
+            pull_ok, pull_msg = sync_repo(cfg)
+            if not pull_ok:
+                print(f"WARN: {pull_msg}", file=sys.stderr)
+
+        install_dir = pathlib.Path(cfg["install_dir"])
+        entry = install_dir / str(cfg.get("entrypoint") or "run_diagnostics.py")
+        if not entry.is_file():
+            raise RuntimeError(f"Diagnostics entrypoint not found: {entry} ({pull_msg})")
+
+        mode = args.mode or str(cfg.get("mode") or "all")
+        if mode in ("all", "behavioral") and not cfg.get("vl_url"):
+            mode = "static"
+
+        with tempfile.TemporaryDirectory(prefix="homelab-hdiag-") as tmp_root:
+            cfg_dir_eff, config_source = materialize_config_dir(cfg, tmp_root)
+            json_out = pathlib.Path(tmp_root) / "report.json"
+
+            cmd = [
+                sys.executable,
+                str(entry),
+                "--config-dir", str(cfg_dir_eff),
+                "--vm-url", str(cfg["vm_url"]),
+                "--mode", mode,
+                "--window", str(args.window or cfg.get("window") or "48h"),
+                "--step", str(args.step or cfg.get("step") or "2m"),
+                "--json", str(json_out),
+                "--no-color",
+            ]
+            if cfg.get("vl_url"):
+                cmd.extend(["--vl-url", str(cfg["vl_url"])])
+            if args.check:
+                cmd.extend(["--check", args.check])
+            if args.verbose:
+                cmd.append("--verbose")
+
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            if proc.stdout:
+                print(proc.stdout.rstrip())
+            if proc.stderr:
+                print(proc.stderr.rstrip(), file=sys.stderr)
+
+            if not json_out.is_file():
+                raise RuntimeError(f"Diagnostics exited rc={proc.returncode} without writing JSON report")
+
+            raw_doc = json.loads(json_out.read_text(encoding="utf-8"))
+            ignored = {str(x) for x in (cfg.get("ignored_checks") or [])}
+            summary_data = summarize_results(raw_doc.get("results") or [], ignored)
+            runner_ok = True
+    except Exception as exc:
+        error_msg = str(exc)
+        print(f"ERROR: {error_msg}", file=sys.stderr)
+
+    duration = time.monotonic() - t0
+    report = {
+        "generated_at": now_iso,
+        "timestamp": now_ts,
+        "duration_seconds": round(duration, 3),
+        "runner_ok": runner_ok,
+        "pull_ok": pull_ok,
+        "pull_message": pull_msg,
+        "config_source": config_source,
+        "error": error_msg,
+        "counts": summary_data["counts"],
+        "failing": summary_data["failing"],
+        "warnings": summary_data["warnings"],
+        "results": summary_data["results"],
+    }
+
+    if not args.dry_run and not args.check:
+        had_prev_failure = False
+        if status_path.is_file():
+            try:
+                prev = json.loads(status_path.read_text(encoding="utf-8"))
+                had_prev_failure = (not prev.get("runner_ok", True)) or bool(prev.get("failing"))
+            except Exception:
+                had_prev_failure = False
+
+        atomic_write(status_path, json.dumps(report, indent=2, ensure_ascii=False) + "\n", mode=0o644)
+        atomic_write(textfile_path, render_prometheus_metrics(report), mode=0o644)
+
+        am_url = cfg.get("alertmanager_url")
+        if cfg.get("alert_on_fail", True) and not args.no_alert and am_url:
+            is_failing_now = (not runner_ok) or bool(report["failing"])
+            if is_failing_now or had_prev_failure:
+                try:
+                    payload = build_alertmanager_payload(report, cfg)
+                    push_alertmanager(am_url, payload)
+                except Exception as exc:
+                    print(f"WARN: Failed to push alert to Alertmanager ({am_url}): {exc}", file=sys.stderr)
+
+    if not runner_ok:
+        return 1
+    if args.strict and report["failing"]:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

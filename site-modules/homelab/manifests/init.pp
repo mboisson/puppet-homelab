@@ -42,6 +42,7 @@ class homelab (
   include homelab::lan_watch
   include homelab::victoriametrics
   include homelab::victorialogs
+  include homelab::hubitat_diagnostics
   include homelab::grafana
   include homelab::healthkit
   include homelab::caddy
@@ -223,6 +224,19 @@ class homelab (
   -> Class['homelab::update_alerts']
 
   Class['homelab::hubitat_export']
+  -> Class['homelab::smoke_test']
+
+  Class['homelab::hubitat_export']
+  -> Class['homelab::hubitat_diagnostics']
+
+  Class['homelab::victoriametrics']
+  -> Class['homelab::hubitat_diagnostics']
+
+  Class['homelab::victorialogs']
+  -> Class['homelab::hubitat_diagnostics']
+
+  Class['homelab::alertmanager']
+  -> Class['homelab::hubitat_diagnostics']
   -> Class['homelab::smoke_test']
 
   Class['homelab::monitoring']

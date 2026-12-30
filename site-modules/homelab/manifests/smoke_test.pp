@@ -54,6 +54,7 @@ class homelab::smoke_test (
   $t_autodeploy = $homelab::autodeploy::enabled ? { true => ['puppet-homelab-sync.timer'], default => [] }
   $t_hub_sync   = ($homelab::hubitat2prom::overlay_active and $homelab::hubitat2prom::config_autodeploy) ? { true => ['hubitat2prom-sync.timer'], default => [] }
   $t_hub_export = $homelab::hubitat_export::active ? { true => ['homelab-hubitat-export.timer'], default => [] }
+  $t_hub_diag   = $homelab::hubitat_diagnostics::active ? { true => ['homelab-hubitat-diagnostics.timer'], default => [] }
   $t_alerts     = $homelab::update_alerts::enabled ? { true => ['homelab-update-check.timer'], default => [] }
   $t_dns_report = ($homelab::dns::enabled and $homelab::dns::report_enabled) ? { true => ['homelab-dns-report.timer'], default => [] }
   $t_heartbeat  = ($homelab::monitoring::enabled and $homelab::monitoring::heartbeat_url != undef and $homelab::monitoring::heartbeat_url !~ /REPLACE_/) ? { true => ['homelab-heartbeat.timer'], default => [] }
@@ -70,7 +71,7 @@ class homelab::smoke_test (
     true    => ['homelab-backup.timer', 'homelab-backup-check.timer', 'homelab-backup-verify.timer'],
     default => [],
   }
-  $expected_timers = ['fstrim.timer'] + $t_autodeploy + $t_hub_sync + $t_hub_export + $t_alerts + $t_dns_report + $t_heartbeat + $t_speedtest + $t_docker_st + $t_smart_st + $t_router_st + $t_lan_watch + $t_nextcloud + $t_certbot + $t_backup
+  $expected_timers = ['fstrim.timer'] + $t_autodeploy + $t_hub_sync + $t_hub_export + $t_hub_diag + $t_alerts + $t_dns_report + $t_heartbeat + $t_speedtest + $t_docker_st + $t_smart_st + $t_router_st + $t_lan_watch + $t_nextcloud + $t_certbot + $t_backup
 
   # Expected Docker containers (running vs. explicitly stopped when disabled)
   $ha_containers        = $homelab::homeassistant::instances.map |$_, $cfg| { $cfg['container_name'] }
@@ -317,6 +318,10 @@ class homelab::smoke_test (
   $lo_vl        = ($homelab::victorialogs::enabled and $homelab::victorialogs::bind_addr == '127.0.0.1') ? { true => [$homelab::victorialogs::port], default => [] }
   $lo_nextcloud = $homelab::nextcloud::enabled ? { true => [$homelab::nextcloud::port], default => [] }
   $loopback_only_tcp_ports = unique($lo_am + $lo_ne + $lo_bb + $lo_unbound + $lo_homebox + $lo_wallos + $lo_speedtest + $lo_vl + $lo_nextcloud)
+
+  $hubitat_diag_active        = $homelab::hubitat_diagnostics::active
+  $hubitat_diag_status_file   = $homelab::hubitat_diagnostics::status_file
+  $hubitat_diag_max_age_hours = $homelab::hubitat_diagnostics::max_age_hours
 
   file { $config_file:
     ensure  => file,

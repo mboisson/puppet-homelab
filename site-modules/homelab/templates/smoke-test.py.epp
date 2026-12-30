@@ -735,6 +735,71 @@ def check_bluetooth(runner: SmokeRunner, cfg: dict, sys_root: str = "/sys", fw_r
             runner.record("bluetooth", f"Firmware {rel_path}", "PASS", f"sha256 {actual_sha[:12]} OK")
 
 
+def check_hubitat_diagnostics(runner: SmokeRunner, cfg: dict):
+    hd = cfg.get("hubitat_diagnostics") or {}
+    if not hd.get("active"):
+        return
+    runner.section("11. Hubitat Diagnostics")
+
+    status_path = hd.get("status_file") or ""
+    max_age_h = int(hd.get("max_age_hours", 12))
+    if not status_path or not os.path.isfile(status_path):
+        runner.record(
+            "hubitat_diagnostics",
+            "Latest Hubitat diagnostics report",
+            "WARN",
+            f"missing {status_path} (first scheduled run not completed yet)",
+        )
+        return
+
+    try:
+        with open(status_path, "r", encoding="utf-8") as fh:
+            report = json.load(fh)
+    except Exception as exc:
+        runner.record("hubitat_diagnostics", "Latest Hubitat diagnostics report", "FAIL", f"unreadable JSON: {exc}")
+        return
+
+    ts = float(report.get("timestamp") or 0)
+    age_h = (time.time() - ts) / 3600.0 if ts > 0 else 9999.0
+    if age_h > max_age_h:
+        runner.record(
+            "hubitat_diagnostics",
+            "Hubitat diagnostics freshness",
+            "FAIL",
+            f"last run {age_h:.1f}h ago (> {max_age_h}h)",
+        )
+    else:
+        runner.record(
+            "hubitat_diagnostics",
+            "Hubitat diagnostics freshness",
+            "PASS",
+            f"last run {age_h:.1f}h ago",
+        )
+
+    if not report.get("runner_ok"):
+        runner.record(
+            "hubitat_diagnostics",
+            "Hubitat diagnostics runner",
+            "FAIL",
+            str(report.get("error") or "runner failed"),
+        )
+        return
+
+    failing = report.get("failing") or []
+    counts = report.get("counts") or {}
+    summary = (
+        f"{counts.get('pass', 0)} PASS, {counts.get('warn', 0)} WARN, "
+        f"{counts.get('fail', 0)} FAIL, {counts.get('error', 0)} ERROR"
+    )
+    if failing:
+        titles = ", ".join(str(x.get("title") or x.get("check_id")) for x in failing[:4])
+        if len(failing) > 4:
+            titles += f" (+{len(failing) - 4} more)"
+        runner.record("hubitat_diagnostics", "Hubitat rule & code checks", "FAIL", f"{summary} ({titles})")
+    else:
+        runner.record("hubitat_diagnostics", "Hubitat rule & code checks", "PASS", summary)
+
+
 def main():
     parser = argparse.ArgumentParser(description="End-to-end post-deploy smoke test for puppet-homelab")
     parser.add_argument("--config", default=CONFIG_FILE, help="Path to smoke-test.json")
@@ -764,6 +829,7 @@ def main():
     check_backups(runner, cfg)
     check_listening_ports(runner, cfg)
     check_bluetooth(runner, cfg)
+    check_hubitat_diagnostics(runner, cfg)
 
     if args.json:
         print(json.dumps({"counts": runner.counts, "results": runner.results}, indent=2))

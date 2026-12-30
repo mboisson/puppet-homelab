@@ -34,6 +34,7 @@ Commands:
   sync [--force]            Pull GPG-verified commits and apply Puppet immediately
   backup [args...]          Run homelab-backup (--check, --verify-restore, --snapshots, --target NAME)
   hubitat-export [args...]  Run Hubitat Git exporter (--probe, --dry-run, --no-push, --hub NAME)
+  hubitat-diag [args...]    Run Hubitat diagnostics suite (--status, --dry-run, --mode, --check)
   nextcloud-occ [args...]   Run Nextcloud occ inside container (e.g. status, user:list, files:scan)
   updates [--send]          Run homelab-update-check (defaults to --dry-run unless --send is given)
   alert-test [severity]     Send a 2-minute self-resolving test alert (warning|critical|info; default: warning)
@@ -44,7 +45,7 @@ Commands:
 
 Log aliases:
   ha<% $ha_log_aliases.each |$alias_name, $_cname| { %>, <%= $alias_name %><% } %>, scrypted, homebox, wallos, speedtest, nextcloud, nextcloud-db, nextcloud-redis (Docker containers)
-  sync, backup, hubitat-export, vm, vl, docker-logs, hubitat-logs, grafana, alerts, dns, unbound, caddy, cloudflared, hubitat, healthkit, smartd, router
+  sync, backup, hubitat-export, hubitat-diag, vm, vl, docker-logs, hubitat-logs, grafana, alerts, dns, unbound, caddy, cloudflared, hubitat, healthkit, smartd, router
 EOF
 }
 
@@ -129,6 +130,7 @@ cmd_logs() {
     sync|puppet) run_as_root /usr/bin/journalctl -u puppet-homelab-sync -n "${lines}" --no-pager ;;
     backup)      run_as_root /usr/bin/journalctl -u homelab-backup -n "${lines}" --no-pager ;;
     hubitat-export) run_as_root /usr/bin/journalctl -u homelab-hubitat-export -n "${lines}" --no-pager ;;
+    hubitat-diag) run_as_root /usr/bin/journalctl -u homelab-hubitat-diagnostics -n "${lines}" --no-pager ;;
     vm)          run_as_root /usr/bin/journalctl -u victoriametrics -n "${lines}" --no-pager ;;
     vl|victorialogs) run_as_root /usr/bin/journalctl -u victorialogs -n "${lines}" --no-pager ;;
     docker-logs) run_as_root /usr/bin/journalctl -u homelab-docker-logs -n "${lines}" --no-pager ;;
@@ -171,6 +173,9 @@ case "${cmd}" in
     ;;
   hubitat-export)
     run_as_root /usr/local/sbin/homelab-hubitat-export "$@"
+    ;;
+  hubitat-diag)
+    run_as_root /usr/local/sbin/homelab-hubitat-diagnostics "$@"
     ;;
   nextcloud-occ)
     run_as_root /usr/bin/docker exec -u www-data nextcloud php /var/www/html/occ "$@"

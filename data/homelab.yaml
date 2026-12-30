@@ -82,4 +82,5 @@ homelab::lan_speedtest::enabled: false  # OpenSpeedTest container (in-browser LA
 homelab::nextcloud::enabled: false      # Nextcloud + PostgreSQL + Redis stack (files, CalDAV, CardDAV)
 homelab::hubitat2prom::enabled: false   # Hubitat Elevation Prometheus exporter(s)
 homelab::hubitat_export::enabled: false # Nightly Git export of Hubitat Elevation apps/drivers/rules
+homelab::hubitat_diagnostics::enabled: false # Periodic static & live behavioral Hubitat rule diagnostics
 homelab::healthkit::enabled: false      # Apple Health Auto Export ingester -> VictoriaMetrics

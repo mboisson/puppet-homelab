@@ -15,12 +15,13 @@ Managed by `homelab::base` at `/usr/local/bin/homelab` (automatically invokes `s
 | `homelab sync [--force]` | Pull GPG-verified commits from GitHub and run `puppet apply` now |
 | `homelab backup` | Run an immediate Restic backup (supports `--check`, `--verify-restore`, `--snapshots`, `--target NAME`) |
 | `homelab hubitat-export` | Run the Hubitat Git exporter now (supports `--probe`, `--dry-run`, `--no-push`, `--hub NAME`) |
+| `homelab hubitat-diag` | Run the Hubitat diagnostics suite now (supports `--status`, `--dry-run`, `--mode`, `--check`, `-v`) |
 | `homelab nextcloud-occ <args>` | Run Nextcloud `occ` inside the container (e.g. `status`, `user:list`, `files:scan --all`) |
 | `homelab updates` | Preview pending updates/health checks (`--dry-run` by default; pass `--send` to push alerts) |
 | `homelab alert-test [critical\|warning\|info]` | Send a 2-minute self-resolving test alert through Alertmanager (`critical` tests Pushover + Gmail) |
 | `homelab dns-report` | Preview the weekly blocked-DNS summary (`--dry-run` by default; pass `--send` to email) |
 | `homelab speedtest` | Run an on-demand Cloudflare ISP speed & latency test |
-| `homelab logs <service> [lines]` | Tail logs (`ha`, `ha-secondary`, `scrypted`, `homebox`, `wallos`, `speedtest`, `nextcloud`, `nextcloud-db`, `nextcloud-redis`, `sync`, `backup`, `hubitat-export`, `vm`, `vl`, `docker-logs`, `hubitat-logs`, `grafana`, `alerts`, `dns`, `caddy`, `cloudflared`, `unbound`, `hubitat`, `healthkit`, `smartd`, `router`) |
+| `homelab logs <service> [lines]` | Tail logs (`ha`, `ha-secondary`, `scrypted`, `homebox`, `wallos`, `speedtest`, `nextcloud`, `nextcloud-db`, `nextcloud-redis`, `sync`, `backup`, `hubitat-export`, `hubitat-diag`, `vm`, `vl`, `docker-logs`, `hubitat-logs`, `grafana`, `alerts`, `dns`, `caddy`, `cloudflared`, `unbound`, `hubitat`, `healthkit`, `smartd`, `router`) |
 
 ---
 
@@ -78,6 +79,8 @@ Managed by `homelab::base` at `/usr/local/bin/homelab` (automatically invokes `s
 | `HomelabHubitatZigbeeOffline` | Critical | Hubitat hub reported Zigbee radio offline (`0`) | Open `http://hubitat.home.arpa` → Settings → Zigbee Details (check hub power/heat; reboot hub if radio stalled). |
 | `HomelabHubitatCpuHigh` | Warning | Hubitat 5-min load >2.0 for 15m | Open Hubitat → Logs → App Stats / Device Stats to spot a runaway app or chatty sensor. |
 | `HomelabHubitatMemoryLow` | Warning | Hubitat free memory below threshold (150 MB) | Check Hubitat Logs; schedule a clean hub reboot from Hubitat Settings before it locks up. |
+| `HomelabHubitatDiagnosticsRunnerFailed` | Warning | `homelab-hubitat-diagnostics` failed to execute or produce a valid JSON report | Run `homelab logs hubitat-diag 80` and `homelab hubitat-diag --dry-run`; verify SSH deploy key and `/var/lib/homelab-hubitat-export/repo`. |
+| `HomelabHubitatDiagnosticsStale` | Warning | No Hubitat diagnostics run completed within `max_age_hours` (default 12h) | Check `systemctl status homelab-hubitat-diagnostics.timer` and run `homelab hubitat-diag`. |
 | `HomelabIspSpeedtestFailed` | Warning | Periodic Cloudflare ISP speedtest failed | Re-run manually (`homelab speedtest --dry-run`) to confirm whether WAN or Cloudflare had a transient hiccup. |
 | `HomelabIspDownloadSlow` | Warning | ISP download dropped below configured Mbps floor | Re-run `homelab speedtest --dry-run` and check router/modem signal levels. |
 
@@ -89,6 +92,7 @@ Managed by `homelab::base` at `/usr/local/bin/homelab` (automatically invokes `s
 | `HomelabFailedSystemdUnit` / `HomelabDiskSpaceHigh` / `HomelabZfsPoolDegraded` | Critical | Daily `homelab-update-check` detected failed unit, full disk, or degraded ZFS pool | Run `homelab updates` and inspect the listed unit/mount/pool. |
 | `HomelabBackupIssue` / `HomelabHubitatBackupIssue` / `HomelabRouterBackupIssue` | Critical / Warning | Restic backup/restore drill failed, Hubitat `.lzf` failed, or ASUS router SSH backup failed | Run `homelab logs backup 100` or `homelab backup --verify-restore`; verify Hubitat / router SSH reachability. |
 | `HomelabHubitatExportIssue` | Warning | Daily Hubitat Git export (`homelab-hubitat-export`) failed or went stale (>36h) | Run `homelab logs hubitat-export 80` and `homelab hubitat-export --probe`; verify Hub Login Security credentials (`homelab::hubitat_hubs`) and GitHub write deploy key (`homelab::hubitat_export::deploy_key_content`). |
+| `HomelabHubitatDiagnosticsIssue` | Warning | Periodic Hubitat static/behavioral diagnostics reported failing rule or runtime checks | Run `homelab hubitat-diag --status` to inspect failing rule IDs and details; silence or add deferred checks to `homelab::hubitat_diagnostics::ignored_checks`. |
 | `HomelabRouterSecurityIssue` | Warning | ASUS router has UPnP enabled, WAN HTTP/SSH enabled, or an unexpected NAT `VSERVER` port-forward | Inspect `http://routeur.home.arpa` → WAN → Virtual Server / Administration → System; add intentional rules to `homelab::router::allowed_vserver_ports`. |
 | `HomelabDomainExpiring` | Warning / Critical | `example.com` RDAP expiry within 30d (critical <=14d) | Renew domain registration at your registrar. |
 | `HomelabKeyExpiring` | Warning / Critical | GPG signing key in `keys/allowed-signers.asc` or `keys/public_key.pkcs7.pem` expiring within 30d | Extend GPG expiry (`gpg --edit-key`), re-export `keys/allowed-signers.asc`, commit & push; or rotate eyaml keys per [`SECRETS.md`](SECRETS.md). |

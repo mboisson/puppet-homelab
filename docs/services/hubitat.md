@@ -1,10 +1,10 @@
 # Hubitat Elevation (Inventory, Metrics & Git Export)
 
-Integrates any number of **Hubitat Elevation** hubs through a single shared `homelab::hubitat_hubs` inventory (automatically driving nightly `.lzf` Restic backups, Caddy reverse proxies, VictoriaLogs live log shippers, and daily Git config exports), paired with **Hubitat2Prom** (`hubitat2prom@<name>`) Prometheus metric scrapers and daily **Hubitat Git Export** (`homelab-hubitat-export`) for versioned Groovy code, Rule Machine configs, and Zigbee/Z-Wave tables.
+Integrates any number of **Hubitat Elevation** hubs through a single shared `homelab::hubitat_hubs` inventory (automatically driving nightly `.lzf` Restic backups, Caddy reverse proxies, VictoriaLogs live log shippers, and daily Git config exports), paired with **Hubitat2Prom** (`hubitat2prom@<name>`) Prometheus metric scrapers, daily **Hubitat Git Export** (`homelab-hubitat-export`) for versioned Groovy code, Rule Machine configs, and Zigbee/Z-Wave tables, and an optional **Hubitat Diagnostics** runner (`homelab::hubitat_diagnostics`) that audits exported rules against local VictoriaMetrics & VictoriaLogs with Prometheus metrics, Alertmanager alerts, and `homelab test` / `homelab hubitat-diag` integration.
 
 ## Quick Reference
 
-- **Puppet class(es):** [`homelab::hubitat2prom`](../../site-modules/homelab/manifests/hubitat2prom.pp), [`homelab::hubitat_export`](../../site-modules/homelab/manifests/hubitat_export.pp)
+- **Puppet class(es):** [`homelab::hubitat2prom`](../../site-modules/homelab/manifests/hubitat2prom.pp), [`homelab::hubitat_export`](../../site-modules/homelab/manifests/hubitat_export.pp), [`homelab::hubitat_diagnostics`](../../site-modules/homelab/manifests/hubitat_diagnostics.pp)
 - **Default Hiera file(s):** [`data/services/hubitat.yaml`](../../data/services/hubitat.yaml)
 - **Enabled by default:** `false` (opt-in)
 - **External project page(s):** [Hubitat Elevation](https://hubitat.com/) · [Hubitat Maker API Docs](https://docs2.hubitat.com/en/apps/maker-api)
@@ -14,6 +14,7 @@ Integrates any number of **Hubitat Elevation** hubs through a single shared `hom
 - **`homelab::hubitat_hubs`:** Single hub inventory (`url`, `local_host`, `remote_enabled`, `backup_enabled`, `export_enabled`, `export_branch`, `logs_enabled`, plus optional Hub Login Security `username`/`password` in `secrets.eyaml`).
 - **`homelab::hubitat2prom::enabled` / `repo_url` / `config_repo_url` / `instances`:** Enable Prometheus metrics exporters (fully swappable repo URLs) for any number of hubs.
 - **`homelab::hubitat_export::enabled` / `repo_url` / `deploy_key_content`:** Enable daily secret-redacted Git backup of apps, drivers, rules, and devices per hub branch.
+- **`homelab::hubitat_diagnostics::enabled` / `repo_url` / `config_branch` / `ignored_checks`:** Run an external static & live behavioral diagnostics suite on a timer (default every 6h), publishing `homelab_hubitat_diag_*` metrics, Alertmanager failure alerts, and `homelab test` health checks.
 
 ### Example Site Override
 
@@ -67,6 +68,25 @@ homelab::hubitat_export::repo_url: 'git@github.com:youruser/hubitat-config.git'
 | `homelab::hubitat_export::max_age_hours` | `Integer[1]` | `36` | Staleness threshold (hours) before `HomelabHubitatExportIssue` alerts. |
 | `homelab::hubitat_export::hubs` | `Hash[String[1], Hash]` | `{}` | Optional per-hub export overrides (hubs are inherited automatically from `homelab::hubitat_hubs`). |
 | `homelab::hubitat_export::ssh_known_hosts` | `Array[String[1]]` | `[...]` | Pinned SSH host keys for Git push. |
+| `homelab::hubitat_diagnostics::enabled` | `Boolean` | `false` | Enable periodic Hubitat static & live behavioral diagnostics runner. |
+| `homelab::hubitat_diagnostics::repo_url` | `Optional[String[1]]` | `undef` | Git repository URL (SSH or HTTPS) containing your diagnostics suite. |
+| `homelab::hubitat_diagnostics::repo_branch` | `String[1]` | `'main'` | Git branch of the diagnostics repository to sync. |
+| `homelab::hubitat_diagnostics::install_dir` | `String[1]` | `'/opt/hubitat-diagnostics'` | Local checkout directory of the diagnostics repository. |
+| `homelab::hubitat_diagnostics::entrypoint` | `String[1]` | `'run_diagnostics.py'` | Relative script path inside `install_dir` invoked by the runner. |
+| `homelab::hubitat_diagnostics::deploy_key_path` | `String[1]` | `'/etc/homelab/hubitat-diagnostics/deploy_key'` | SSH read-only deploy key path for private diagnostics repos. |
+| `homelab::hubitat_diagnostics::deploy_key_content` | `Optional[String[1]]` | `undef` | SSH read-only deploy key content (encrypted in `secrets.eyaml`). |
+| `homelab::hubitat_diagnostics::auto_pull` | `Boolean` | `true` | Fetch & reset `install_dir` to `origin/<repo_branch>` before each scheduled run. |
+| `homelab::hubitat_diagnostics::run_schedule` | `String[1]` | `'*-*-* 03,09,15,21:30:00'` | Systemd `OnCalendar` schedule (default every 6h). |
+| `homelab::hubitat_diagnostics::config_dir` | `String[1]` | `'/var/lib/homelab-hubitat-export/repo'` | Path to the Hubitat config export directory or Git repo. |
+| `homelab::hubitat_diagnostics::config_branch` | `Optional[String[1]]` | `undef` | Optional Git branch inside `config_dir` to extract via `git archive` (read-only snapshot). |
+| `homelab::hubitat_diagnostics::mode` | `Enum['all', 'static', 'behavioral']` | `'all'` | Check layers to run (`all`, `static`, or `behavioral`). |
+| `homelab::hubitat_diagnostics::window` | `String[1]` | `'48h'` | Lookback window passed to live behavioral checks. |
+| `homelab::hubitat_diagnostics::step` | `String[1]` | `'2m'` | VictoriaMetrics `query_range` step passed to live behavioral checks. |
+| `homelab::hubitat_diagnostics::max_age_hours` | `Integer[1]` | `12` | Staleness threshold (hours) for Grafana alerts and `homelab test`. |
+| `homelab::hubitat_diagnostics::alert_on_fail` | `Boolean` | `true` | Push detailed per-check failure alerts (and immediate resolves) to Alertmanager. |
+| `homelab::hubitat_diagnostics::alert_severity` | `Enum['critical', 'warning', 'info']` | `'warning'` | Alertmanager severity label for `HomelabHubitatDiagnosticsIssue`. |
+| `homelab::hubitat_diagnostics::ignored_checks` | `Array[String[1]]` | `[]` | List of `check_id` strings to downgrade to `IGNORED` and exclude from failure alerts. |
+| `homelab::hubitat_diagnostics::ssh_known_hosts` | `Array[String[1]]` | `[...]` | Pinned SSH host keys for pulling the diagnostics repository. |
 
 ## Related Documentation
 

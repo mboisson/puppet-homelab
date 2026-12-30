@@ -10,8 +10,9 @@
     'backup_max_age_hours'  => @alert_backup_max_age_hours.to_i,
     'router_temp_celsius'   => @alert_router_temp_celsius.to_i,
     'expected_aimesh_nodes' => @alert_expected_aimesh_nodes.to_i,
-    'hubitat_min_free_mem_kb' => @alert_hubitat_min_free_mem_kb.to_i,
-    'isp_min_download_mbps' => @alert_isp_min_download_mbps.to_i,
+    'hubitat_min_free_mem_kb'    => @alert_hubitat_min_free_mem_kb.to_i,
+    'hubitat_diag_max_age_hours' => @alert_hubitat_diag_max_age_hours.to_i,
+    'isp_min_download_mbps'      => @alert_isp_min_download_mbps.to_i,
   }
 
   feature_active = lambda do |req|

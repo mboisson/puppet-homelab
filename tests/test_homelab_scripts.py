@@ -1903,5 +1903,100 @@ class TestNextcloudProvisioner(unittest.TestCase):
                     self.assertEqual(self.mod.main(), 0)
 
 
+class TestHubitatDiagnostics(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_epp_module(
+            "hubitat-diagnostics.py.epp",
+            replacements={"<%= $config_file %>": "/tmp/hubitat-diagnostics.json"},
+        )
+
+    def test_summarize_metrics_and_alert_payload(self):
+        import datetime
+
+        raw = [
+            {"check_id": "static.ok", "category": "static", "title": "OK check", "status": "PASS", "summary": "all good"},
+            {"check_id": "static.ignored", "category": "static", "title": "Known issue", "status": "FAIL", "summary": "deferred"},
+            {"check_id": "live.rule_553", "category": "behavioral", "title": "Rule #553", "status": "FAIL", "summary": "cable stayed OFF", "details": ["sample detail"]},
+            {"check_id": "live.rule_100", "category": "behavioral", "title": "Rule #100", "status": "WARN", "summary": "transient error"},
+            {"check_id": "live.rule_200", "category": "behavioral", "title": "Rule #200", "status": "NO_EVENTS", "summary": "no triggers"},
+        ]
+        summary = self.mod.summarize_results(raw, {"static.ignored"})
+        self.assertEqual(summary["counts"], {"pass": 1, "warn": 1, "fail": 1, "error": 0, "no_events": 1, "ignored": 1})
+        self.assertEqual(len(summary["failing"]), 1)
+        self.assertEqual(summary["failing"][0]["check_id"], "live.rule_553")
+
+        report = {
+            "timestamp": 1735560000.0,
+            "duration_seconds": 4.25,
+            "runner_ok": True,
+            "pull_ok": True,
+            "error": None,
+            **summary,
+        }
+        prom = self.mod.render_prometheus_metrics(report)
+        self.assertIn("homelab_hubitat_diag_runner_ok 1", prom)
+        self.assertIn("homelab_hubitat_diag_failing_checks 1", prom)
+        self.assertIn('homelab_hubitat_diag_checks_total{status="ignored"} 1', prom)
+        self.assertIn('homelab_hubitat_diag_check_status{check_id="live.rule_553",category="behavioral"} 2', prom)
+        self.assertIn('homelab_hubitat_diag_check_status{check_id="static.ignored",category="static"} -2', prom)
+
+        now = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.timezone.utc)
+        cfg = {"alert_severity": "warning", "max_age_hours": 12}
+        firing = self.mod.build_alertmanager_payload(report, cfg, now_dt=now)
+        self.assertEqual(firing[0]["labels"]["alertname"], "HomelabHubitatDiagnosticsIssue")
+        self.assertIn("Rule #553", firing[0]["annotations"]["description"])
+        self.assertNotEqual(firing[0]["startsAt"], firing[0]["endsAt"])
+
+        clean_report = {**report, "failing": []}
+        resolved = self.mod.build_alertmanager_payload(clean_report, cfg, now_dt=now)
+        self.assertEqual(resolved[0]["startsAt"], resolved[0]["endsAt"])
+
+    def test_smoke_test_hubitat_diagnostics_check(self):
+        smoke_mod = load_epp_module("smoke-test.py.epp", replacements={"<%= $config_file %>": "/tmp/smoke.json"})
+        with tempfile.TemporaryDirectory() as tmp:
+            status_file = pathlib.Path(tmp) / "latest.json"
+            cfg = {
+                "hubitat_diagnostics": {
+                    "active": True,
+                    "status_file": str(status_file),
+                    "max_age_hours": 12,
+                }
+            }
+            # Missing report -> WARN (first run pending)
+            r0 = smoke_mod.SmokeRunner(use_color=False, json_mode=True, skip_external=True)
+            smoke_mod.check_hubitat_diagnostics(r0, cfg)
+            self.assertEqual(r0.counts["WARN"], 1)
+            self.assertEqual(r0.counts["FAIL"], 0)
+
+            # Fresh passing report -> 2 PASS
+            status_file.write_text(
+                json.dumps({
+                    "timestamp": time.time() - 600,
+                    "runner_ok": True,
+                    "failing": [],
+                    "counts": {"pass": 10, "warn": 0, "fail": 0, "error": 0},
+                }),
+                encoding="utf-8",
+            )
+            r1 = smoke_mod.SmokeRunner(use_color=False, json_mode=True, skip_external=True)
+            smoke_mod.check_hubitat_diagnostics(r1, cfg)
+            self.assertEqual(r1.counts["PASS"], 2)
+            self.assertEqual(r1.counts["FAIL"], 0)
+
+            # Stale + failing report -> 2 FAIL
+            status_file.write_text(
+                json.dumps({
+                    "timestamp": time.time() - 20 * 3600,
+                    "runner_ok": True,
+                    "failing": [{"check_id": "live.rule_553", "title": "Rule #553"}],
+                    "counts": {"pass": 9, "warn": 0, "fail": 1, "error": 0},
+                }),
+                encoding="utf-8",
+            )
+            r2 = smoke_mod.SmokeRunner(use_color=False, json_mode=True, skip_external=True)
+            smoke_mod.check_hubitat_diagnostics(r2, cfg)
+            self.assertEqual(r2.counts["FAIL"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

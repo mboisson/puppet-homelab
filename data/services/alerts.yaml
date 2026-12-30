@@ -330,6 +330,32 @@ homelab::grafana::alert_groups:
         summary: 'Hubitat free memory below ${threshold} KB ({{ $labels.job }})'
         description: 'Hubitat hub free RAM dropped below threshold for 15 minutes (often precedes slowdowns or hub lockups).'
 
+      homelab_hubitat_diag_runner_failed:
+        enabled: true
+        requires_feature: 'hubitat_diagnostics'
+        title: 'HomelabHubitatDiagnosticsRunnerFailed'
+        expr: 'homelab_hubitat_diag_runner_ok'
+        op: 'lt'
+        threshold: 1
+        window: 1800
+        for: '5m'
+        severity: 'warning'
+        summary: 'Hubitat diagnostics runner failed to execute'
+        description: 'The latest homelab-hubitat-diagnostics run did not produce a valid report. Inspect with: homelab logs hubitat-diag 80'
+
+      homelab_hubitat_diag_stale:
+        enabled: true
+        requires_feature: 'hubitat_diagnostics'
+        title: 'HomelabHubitatDiagnosticsStale'
+        expr: '(time() - homelab_hubitat_diag_last_run_timestamp) / 3600'
+        op: 'gt'
+        threshold_var: 'hubitat_diag_max_age_hours'
+        window: 1800
+        for: '15m'
+        severity: 'warning'
+        summary: 'Hubitat diagnostics report stale (> ${threshold}h)'
+        description: 'No Hubitat diagnostics run has completed within ${threshold} hours. Check systemctl status homelab-hubitat-diagnostics.timer.'
+
   homelab-isp:
     folder: 'Homelab Alerts'
     interval: '5m'
