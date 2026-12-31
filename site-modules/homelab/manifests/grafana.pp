@@ -8,7 +8,6 @@ class homelab::grafana (
   Integer[1, 65535] $port                      = 3000,
   String[1] $local_host                        = 'grafana',
   Enum['debug', 'info', 'warn', 'error'] $log_level = 'warn',
-  String $log_filters                          = '',
   String[1] $root_url                          = "https://grafana.${homelab::domain}",
   String[1] $admin_user                        = 'admin',
   Optional[String[1]] $admin_password          = undef,
@@ -93,13 +92,6 @@ class homelab::grafana (
     }
     $smtp_ready = $enable_smtp and $homelab::notifications::smtp_ready
 
-    # Silence repetitive Git Sync branch-protection/ruleset permission warnings
-    # when using a least-privilege PAT (without Administration: Read-only).
-    $effective_log_filters = ($log_filters != '') ? {
-      true    => $log_filters,
-      default => ($git_sync_enabled ? { true => 'provisioning-repository-controller:error', default => '' }),
-    }
-
     file { '/etc/grafana/homelab.env':
       ensure    => file,
       owner     => 'root',
@@ -110,7 +102,6 @@ class homelab::grafana (
         'listen_addr'      => $listen_addr,
         'port'             => $port,
         'log_level'        => $log_level,
-        'log_filters'      => $effective_log_filters,
         'root_url'         => $effective_root_url,
         'admin_user'       => $admin_user,
         'admin_password'   => $admin_password,
@@ -133,12 +124,19 @@ class homelab::grafana (
       mode   => '0755',
     }
 
+    # Drop Grafana 12 Git Sync branch-protection/ruleset warnings emitted for
+    # private repos on GitHub Free (GitHub returns 403 even with Administration:read).
+    $gitsync_log_filter = $git_sync_enabled ? {
+      true    => "LogFilterPatterns=~.*Skipping (branch protection|ruleset) check.*logger=provisioning-repository-controller.*\n",
+      default => '',
+    }
+
     file { '/etc/systemd/system/grafana-server.service.d/homelab.conf':
       ensure  => file,
       owner   => 'root',
       group   => 'root',
       mode    => '0644',
-      content => "# Managed by Puppet (homelab::grafana)\n[Service]\nEnvironmentFile=/etc/grafana/homelab.env\n",
+      content => "# Managed by Puppet (homelab::grafana)\n[Service]\nEnvironmentFile=/etc/grafana/homelab.env\n${gitsync_log_filter}",
       require => [
         File['/etc/systemd/system/grafana-server.service.d'],
         File['/etc/grafana/homelab.env'],
