@@ -108,8 +108,11 @@ class homelab::hubitat_export (
     }
 
     file { $export_script:
-      ensure  => link,
-      target  => $resolved_script,
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0750',
+      content => "#!/bin/sh\n# Managed by Puppet (homelab::hubitat_export)\nexec ${resolved_script} --config ${config_file} \"\$@\"\n",
       require => [
         File[$config_file],
         File[$known_hosts_file],
