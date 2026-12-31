@@ -196,10 +196,14 @@ class TestAdGuardHomeReconcile(unittest.TestCase):
         self.assertTrue(first["filtering"]["rewrites_enabled"])
         for rw in first["filtering"]["rewrites"]:
             self.assertTrue(rw["enabled"])
+        self.assertIs(first["dns"]["anonymize_client_ip"], False)
+        self.assertNotIn("anonymize_client_ip", first["querylog"])
+        self.assertEqual(first["querylog"]["interval"], "14d")
+        self.assertEqual(first["statistics"]["interval"], "14d")
 
-        # Simulate AdGuard Home v1.0.3 migrating schema_version to 33 and adding extra client fields.
+        # Simulate AdGuard Home v1.0.3 migrating schema_version to 35 and adding extra client fields.
         migrated = json.loads(json.dumps(first))
-        migrated["schema_version"] = 33
+        migrated["schema_version"] = 35
         migrated["clients"]["persistent"][0]["uid"] = "0194-test-uid"
         migrated["clients"]["persistent"][0]["upstreams_cache_enabled"] = False
 

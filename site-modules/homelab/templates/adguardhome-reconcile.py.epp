@@ -163,6 +163,7 @@ def reconcile(existing, desired):
     dns["enable_dnssec"] = True
     dns["ratelimit"] = 100
     dns["ratelimit_whitelist"] = ["127.0.0.1", "::1"]
+    dns["anonymize_client_ip"] = False
     dns["edns_client_subnet"] = {"custom_ip": "", "enabled": False, "use_custom": False}
 
     filtering = cfg.setdefault("filtering", {})
@@ -197,15 +198,17 @@ def reconcile(existing, desired):
         desired.get("bypass_clients"),
     )
 
+    interval_days = f"{int(desired.get('querylog_days', 14))}d"
+
     querylog = cfg.setdefault("querylog", {})
     querylog["enabled"] = True
     querylog["file_enabled"] = True
-    querylog["interval"] = f"{int(desired.get('querylog_days', 14)) * 24}h"
-    querylog["anonymize_client_ip"] = False
+    querylog["interval"] = interval_days
+    querylog.pop("anonymize_client_ip", None)
 
     statistics = cfg.setdefault("statistics", {})
     statistics["enabled"] = True
-    statistics["interval"] = f"{int(desired.get('querylog_days', 14)) * 24}h"
+    statistics["interval"] = interval_days
 
     return cfg
 
