@@ -2432,7 +2432,8 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, hubitat_entity_state_bytes{job=\"$Hub\", kind=\"app\", name=~`$app`})",
+          "expr": "sort_desc(topk($top_n, hubitat_entity_state_bytes{job=\"$Hub\", kind=\"app\", name=~`$app`}))",
+          "instant": true,
           "legendFormat": "{{name}}",
           "refId": "A"
         }
@@ -2586,7 +2587,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"app\", name=~`$app`}",
+          "expr": "sum by (id, name) (hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "format": "table",
           "instant": true,
           "refId": "A"
@@ -2596,7 +2597,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"app\", name=~`$app`}",
+          "expr": "sum by (id, name) (hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "format": "table",
           "instant": true,
           "refId": "B"
@@ -2606,7 +2607,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_runtime_average_seconds{job=\"$Hub\", kind=\"app\", name=~`$app`}",
+          "expr": "sum by (id, name) (hubitat_entity_runtime_average_seconds{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "format": "table",
           "instant": true,
           "refId": "C"
@@ -2616,7 +2617,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_invocations_total{job=\"$Hub\", kind=\"app\", name=~`$app`}",
+          "expr": "sum by (id, name) (hubitat_entity_invocations_total{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "format": "table",
           "instant": true,
           "refId": "D"
@@ -2626,7 +2627,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"app\", name=~`$app`}",
+          "expr": "sum by (id, name) (hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "format": "table",
           "instant": true,
           "refId": "E"
@@ -2636,7 +2637,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"app\", name=~`$app`}",
+          "expr": "sum by (id, name) (hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "format": "table",
           "instant": true,
           "refId": "F"
@@ -2646,7 +2647,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_pending_events{job=\"$Hub\", kind=\"app\", name=~`$app`}",
+          "expr": "sum by (id, name) (hubitat_entity_pending_events{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "format": "table",
           "instant": true,
           "refId": "G"
@@ -2656,7 +2657,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_state_bytes{job=\"$Hub\", kind=\"app\", name=~`$app`}",
+          "expr": "sum by (id, name) (hubitat_entity_state_bytes{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "format": "table",
           "instant": true,
           "refId": "H"
@@ -2972,7 +2973,7 @@
       },
       "gridPos": {
         "h": 10,
-        "w": 12,
+        "w": 8,
         "x": 0,
         "y": 101
       },
@@ -2999,7 +3000,8 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, hubitat_entity_state_bytes{job=\"$Hub\", kind=\"device\", name=~`$device`})",
+          "expr": "sort_desc(topk($top_n, hubitat_entity_state_bytes{job=\"$Hub\", kind=\"device\", name=~`$device`}))",
+          "instant": true,
           "legendFormat": "{{name}}",
           "refId": "A"
         }
@@ -3012,7 +3014,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Nombre d'événements et d'états stockés par device sur $Hub.",
+      "description": "Nombre d'événements stockés par device sur $Hub.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3025,8 +3027,8 @@
       },
       "gridPos": {
         "h": 10,
-        "w": 12,
-        "x": 12,
+        "w": 8,
+        "x": 8,
         "y": 101
       },
       "id": 50,
@@ -3052,21 +3054,67 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, hubitat_device_events_count{job=\"$Hub\", name=~`$device`})",
-          "legendFormat": "events · {{name}}",
+          "expr": "sort_desc(topk($top_n, hubitat_device_events_count{job=\"$Hub\", name=~`$device`}))",
+          "instant": true,
+          "legendFormat": "{{name}}",
           "refId": "A"
+        }
+      ],
+      "title": "Devices — Top $top_n Events Count ($Hub)",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Nombre d'états stockés par device sur $Hub.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlYlRd"
+          },
+          "min": 0,
+          "unit": "short"
         },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 16,
+        "y": 101
+      },
+      "id": 52,
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 14,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, hubitat_device_states_count{job=\"$Hub\", name=~`$device`})",
-          "legendFormat": "states · {{name}}",
-          "refId": "B"
+          "expr": "sort_desc(topk($top_n, hubitat_device_states_count{job=\"$Hub\", name=~`$device`}))",
+          "instant": true,
+          "legendFormat": "{{name}}",
+          "refId": "A"
         }
       ],
-      "title": "Devices — Top $top_n Events & States Count ($Hub)",
+      "title": "Devices — Top $top_n States Count ($Hub)",
       "type": "bargauge"
     },
     {
@@ -3239,7 +3287,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "A"
@@ -3249,7 +3297,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "B"
@@ -3259,7 +3307,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_runtime_average_seconds{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_entity_runtime_average_seconds{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "C"
@@ -3269,7 +3317,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_invocations_total{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_entity_invocations_total{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "D"
@@ -3279,7 +3327,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "E"
@@ -3289,7 +3337,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "F"
@@ -3299,7 +3347,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_pending_events{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_entity_pending_events{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "G"
@@ -3309,7 +3357,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_state_bytes{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_entity_state_bytes{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "H"
@@ -3319,7 +3367,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_device_events_count{job=\"$Hub\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_device_events_count{job=\"$Hub\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "I"
@@ -3329,7 +3377,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_device_states_count{job=\"$Hub\", name=~`$device`}",
+          "expr": "sum by (id, name) (hubitat_device_states_count{job=\"$Hub\", name=~`$device`})",
           "format": "table",
           "instant": true,
           "refId": "J"
