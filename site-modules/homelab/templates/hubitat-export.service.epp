@@ -1,5 +1,6 @@
 <%- |
   String[1] $export_script,
+  String[1] $config_file,
   String[1] $state_dir,
 | -%>
 # Managed by Puppet (homelab::hubitat_export)
@@ -10,7 +11,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=<%= $export_script %>
+ExecStart=<%= $export_script %> --config <%= $config_file %>
 TimeoutStartSec=10min
 Nice=10
 IOSchedulingClass=idle

@@ -25,6 +25,7 @@ class homelab::hubitat_export (
   Boolean $export_devices                      = true,
   Boolean $export_hub_details                  = true,
   Boolean $redact_secrets                      = true,
+  Optional[String[1]] $script_path             = undef,
   Integer[1] $max_age_hours                    = 36,
   Hash[String[1], Hash] $hubs                  = {},
   Array[String[1]] $ssh_known_hosts            = [
@@ -38,6 +39,10 @@ class homelab::hubitat_export (
   $repo_dir         = "${state_dir}/repo"
   $status_file      = "${state_dir}/status.json"
   $export_script    = '/usr/local/sbin/homelab-hubitat-export'
+  $resolved_script  = $script_path ? {
+    undef   => '/opt/hubitat-diagnostics/hubitat-export.py',
+    default => $script_path,
+  }
 
   $shared_export_hubs = $homelab::hubitat_hubs.filter |$_, $cfg| {
     ($cfg['enabled'] != false) and ($cfg['export_enabled'] != false) and ($cfg['url'] =~ String[1])
@@ -103,11 +108,8 @@ class homelab::hubitat_export (
     }
 
     file { $export_script:
-      ensure  => file,
-      owner   => 'root',
-      group   => 'root',
-      mode    => '0750',
-      source  => 'puppet:///modules/homelab/hubitat-export.py',
+      ensure  => link,
+      target  => $resolved_script,
       require => [
         File[$config_file],
         File[$known_hosts_file],
@@ -122,6 +124,7 @@ class homelab::hubitat_export (
       mode    => '0644',
       content => epp('homelab/hubitat-export.service.epp', {
         'export_script' => $export_script,
+        'config_file'   => $config_file,
         'state_dir'     => $state_dir,
       }),
       require => File[$export_script],
