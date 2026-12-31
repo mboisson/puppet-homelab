@@ -1407,6 +1407,8 @@ class TestAsusRouterIntegration(unittest.TestCase):
             self.assertIn("homelab_adguard_blocked_total 3", prom)
             self.assertIn("homelab_adguard_cached_total 1", prom)
             self.assertIn('homelab_adguard_top_blocked_domains_24h{domain="ads.tracker.example"} 2', prom)
+            self.assertIn('homelab_adguard_top_served_domains_24h{domain="api.hubitat.com"} 1', prom)
+            self.assertIn('homelab_adguard_top_served_domains_24h{domain="work.example"} 1', prom)
             self.assertIn('homelab_adguard_top_clients_24h{client="hubitat (192.0.2.33)"} 4', prom)
             self.assertIn('homelab_adguard_top_clients_24h{client="Work Laptop (192.0.2.50)"} 1', prom)
             self.assertIn('homelab_adguard_top_blocked_clients_24h{client="hubitat (192.0.2.33)"} 3', prom)

@@ -221,15 +221,21 @@ def _ingest_entry(state: dict, entry: dict, cutoff_24h: datetime) -> None:
     cr_key = f"{client_ip}\t{reason}"
     state["client_reasons"][cr_key] = state["client_reasons"].get(cr_key, 0) + 1
 
-    # Record into hourly 24h rolling bucket for top-N blocked domains & clients
+    # Record into hourly 24h rolling bucket for top-N blocked/served domains & clients
     if ts is not None and ts >= cutoff_24h:
         bkey = ts.strftime("%Y-%m-%dT%H")
         bucket = state["buckets"].setdefault(
-            bkey, {"blocked_domains": {}, "clients": {}, "blocked_clients": {}}
+            bkey,
+            {
+                "blocked_domains": {},
+                "served_domains": {},
+                "clients": {},
+                "blocked_clients": {},
+            },
         )
         bucket["clients"][client_ip] = bucket["clients"].get(client_ip, 0) + 1
+        domain = (entry.get("QH") or "").rstrip(".").lower()
         if is_filtered:
-            domain = (entry.get("QH") or "").rstrip(".").lower()
             if domain:
                 bucket["blocked_domains"][domain] = (
                     bucket["blocked_domains"].get(domain, 0) + 1
@@ -237,6 +243,9 @@ def _ingest_entry(state: dict, entry: dict, cutoff_24h: datetime) -> None:
             bucket["blocked_clients"][client_ip] = (
                 bucket["blocked_clients"].get(client_ip, 0) + 1
             )
+        elif domain:
+            served_domains = bucket.setdefault("served_domains", {})
+            served_domains[domain] = served_domains.get(domain, 0) + 1
 
 
 def _read_jsonl_from_offset(
@@ -406,10 +415,12 @@ def render_prometheus(state: dict, ok: bool, client_names: dict = None, top_n: i
             )
 
     blocked_domains = Counter()
+    served_domains = Counter()
     clients = Counter()
     blocked_clients = Counter()
     for bucket in (state.get("buckets") or {}).values():
         blocked_domains.update(bucket.get("blocked_domains") or {})
+        served_domains.update(bucket.get("served_domains") or {})
         clients.update(bucket.get("clients") or {})
         blocked_clients.update(bucket.get("blocked_clients") or {})
 
@@ -421,6 +432,16 @@ def render_prometheus(state: dict, ok: bool, client_names: dict = None, top_n: i
         for dom, cnt in blocked_domains.most_common(top_n):
             lines.append(
                 f'homelab_adguard_top_blocked_domains_24h{{domain="{_escape_label(dom)}"}} {int(cnt)}'
+            )
+
+    if served_domains:
+        lines.extend([
+            "# HELP homelab_adguard_top_served_domains_24h Top allowed/served domains over the rolling 24h window.",
+            "# TYPE homelab_adguard_top_served_domains_24h gauge",
+        ])
+        for dom, cnt in served_domains.most_common(top_n):
+            lines.append(
+                f'homelab_adguard_top_served_domains_24h{{domain="{_escape_label(dom)}"}} {int(cnt)}'
             )
 
     if clients:

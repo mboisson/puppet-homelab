@@ -2120,6 +2120,82 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
+      "description": "Domaines les plus demandés et servis (autorisés ou réécrits) sur les dernières 24 h (global).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "min": 0,
+          "noValue": "N/D",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 48
+      },
+      "id": 31,
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sort_desc(topk(15, homelab_adguard_top_served_domains_24h))",
+          "instant": true,
+          "legendFormat": "{{domain}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Top domaines servis (24 h)",
+      "type": "bargauge",
+      "links": [
+        {
+          "title": "Ouvrir DNS & AdGuard",
+          "url": "/d/dns?${__url_time_range}"
+        },
+        {
+          "title": "Ouvrir AdGuard Home (DNS)",
+          "url": "http://dns.home.arpa",
+          "targetBlank": true
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2144,8 +2220,8 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 48
+        "x": 0,
+        "y": 56
       },
       "id": 27,
       "options": {
@@ -2209,8 +2285,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
+        "w": 12,
+        "x": 12,
         "y": 56
       },
       "id": 28,
@@ -2320,9 +2396,9 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 56
+        "w": 12,
+        "x": 0,
+        "y": 64
       },
       "id": 29,
       "links": [
@@ -2390,9 +2466,9 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 56
+        "w": 12,
+        "x": 12,
+        "y": 64
       },
       "id": 30,
       "links": [
@@ -2448,7 +2524,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 64
+        "y": 72
       },
       "id": 103,
       "title": "Router Health & Connected Devices",
@@ -2495,7 +2571,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 65
+        "y": 73
       },
       "id": 13,
       "options": {
@@ -2592,7 +2668,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 65
+        "y": 73
       },
       "id": 14,
       "options": {
@@ -2705,7 +2781,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 73
+        "y": 81
       },
       "id": 15,
       "options": {
@@ -2790,7 +2866,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 73
+        "y": 81
       },
       "id": 16,
       "options": {

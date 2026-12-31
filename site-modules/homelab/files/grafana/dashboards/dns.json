@@ -980,7 +980,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
         "y": 22
       },
@@ -1028,6 +1028,68 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
+      "description": "Domaines les plus demandés et servis (autorisés ou réécrits) sur les dernières 24 h (global).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-GrYlRd"
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 22
+      },
+      "id": 19,
+      "links": [
+        {
+          "targetBlank": true,
+          "title": "Ouvrir AdGuard Home",
+          "url": "http://dns.home.arpa"
+        }
+      ],
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 14,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sort_desc(topk(15, homelab_adguard_top_served_domains_24h))",
+          "instant": true,
+          "legendFormat": "{{domain}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Top domaines servis (24 h)",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
       "description": "Appareils du LAN dont les requêtes sont le plus souvent bloquées sur les dernières 24 h (utile pour repérer les trackers IoT/TV).",
       "fieldConfig": {
         "defaults": {
@@ -1042,9 +1104,9 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 22
+        "w": 12,
+        "x": 0,
+        "y": 30
       },
       "id": 12,
       "links": [
@@ -1104,9 +1166,9 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 22
+        "w": 12,
+        "x": 12,
+        "y": 30
       },
       "id": 13,
       "links": [
@@ -1213,7 +1275,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 30
+        "y": 38
       },
       "id": 14,
       "options": {
@@ -1277,7 +1339,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 30
+        "y": 38
       },
       "id": 15,
       "options": {
@@ -1352,7 +1414,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 30
+        "y": 38
       },
       "id": 16,
       "options": {
@@ -1390,7 +1452,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 37
+        "y": 45
       },
       "id": 103,
       "panels": [],
@@ -1427,7 +1489,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 38
+        "y": 46
       },
       "id": 17,
       "options": {
@@ -1471,7 +1533,7 @@
         "h": 8,
         "w": 16,
         "x": 8,
-        "y": 38
+        "y": 46
       },
       "id": 18,
       "links": [
