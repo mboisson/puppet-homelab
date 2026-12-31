@@ -2220,7 +2220,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "http://127.0.0.1:8282"
+              "options": "http://127.0.0.1:8282/health.php"
             },
             "properties": [
               {
@@ -2470,7 +2470,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "http://127.0.0.1:8282"
+              "options": "http://127.0.0.1:8282/health.php"
             },
             "properties": [
               {

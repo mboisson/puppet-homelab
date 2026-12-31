@@ -33,6 +33,7 @@
 {
 	admin 127.0.0.1:2019
 	auto_https off
+	grace_period 5s
 	servers {
 		trusted_proxies static<% $trusted_proxies.each |$p| { %> <%= $p %><% } %>
 	}

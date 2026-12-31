@@ -61,7 +61,7 @@ homelab::portal::sections:
         badge: 'WL'
         description: 'Recurring subscription & renewal tracker'
         url: "http://subs.%{lookup('homelab::local_domain')}"
-        probe: 'http://127.0.0.1:8282'
+        probe: 'http://127.0.0.1:8282/health.php'
         feature: 'wallos'
       - name: 'Nextcloud'
         badge: 'NC'

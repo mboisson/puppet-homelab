@@ -1558,6 +1558,38 @@ class TestVictoriaLogsShippers(unittest.TestCase):
         self.assertEqual(mod.detect_level("2026-12-29 22:44:26.403 EST [27] ERROR:  duplicate key", "stderr"), "error")
         self.assertEqual(mod.detect_level("2026/12/29 13:54:23 [notice] 12#12: start worker process 21", "stderr"), "info")
         self.assertEqual(mod.detect_level("/entrypoint.sh: line 150: crond: Operation not permitted", "stderr"), "error")
+        self.assertEqual(
+            mod.detect_level("SCRYPTED_DOCKER_AVAHI != true, not starting avahi-daemon", "stderr"),
+            "info",
+        )
+
+        # Multiline Python tracebacks fold into a single log entry
+        tb_lines = [
+            b"2026-12-31T13:06:17.980000000Z 2026-12-31 08:06:17.980 ERROR [SolixBLE.device] Failed to process packet!\n",
+            b"2026-12-31T13:06:17.980100000Z Traceback (most recent call last):\n",
+            b'2026-12-31T13:06:17.980200000Z   File "/app/device.py", line 391, in _decrypt\n',
+            b"2026-12-31T13:06:17.980300000Z     raise ValueError(\"bad padding\")\n",
+            b"2026-12-31T13:06:17.980400000Z ValueError: Data must be padded to 16 byte boundary\n",
+            b"2026-12-31T13:06:18.500000000Z 2026-12-31 08:06:18.500 INFO [homeassistant] recovered\n",
+        ]
+        tb_framed = b"".join(bytes([2, 0, 0, 0]) + struct.pack(">I", len(l)) + l for l in tb_lines)
+        tb_entries, _ = mod.parse_log_entries("homeassistant", "abcdef0123456789", tb_framed, is_tty=False, last_ts_ns=0)
+        self.assertEqual(len(tb_entries), 2)
+        self.assertEqual(tb_entries[0]["level"], "error")
+        self.assertIn("Traceback (most recent call last):", tb_entries[0]["_msg"])
+        self.assertIn("ValueError: Data must be padded to 16 byte boundary", tb_entries[0]["_msg"])
+        self.assertEqual(tb_entries[1]["level"], "info")
+
+        # Successful /health.php and /status.php access probes are dropped, errors kept
+        hc_lines = [
+            b'2026-12-31T13:07:00.000000000Z 127.0.0.1 -  31/Dec/2026:08:07:00 -0500 "GET /health.php" 200\n',
+            b'2026-12-31T13:07:01.000000000Z 172.21.0.1 - - [31/Dec/2026:08:07:01 -0500] "GET /status.php HTTP/1.1" 200 123\n',
+            b'2026-12-31T13:07:02.000000000Z 127.0.0.1 -  31/Dec/2026:08:07:02 -0500 "GET /health.php" 500\n',
+        ]
+        hc_framed = b"".join(bytes([1, 0, 0, 0]) + struct.pack(">I", len(l)) + l for l in hc_lines)
+        hc_entries, _ = mod.parse_log_entries("wallos", "abcdef0123456789", hc_framed, is_tty=False, last_ts_ns=0)
+        self.assertEqual(len(hc_entries), 1)
+        self.assertEqual(hc_entries[0]["level"], "error")
 
     def test_hubitat_logs_shipper_transform_and_ws_framing(self):
         import io

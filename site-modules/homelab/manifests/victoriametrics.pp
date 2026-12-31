@@ -91,7 +91,7 @@ class homelab::victoriametrics (
     default => [],
   }
   $wallos_http_targets = $homelab::wallos::enabled ? {
-    true    => ["http://127.0.0.1:${homelab::wallos::port}"],
+    true    => ["http://127.0.0.1:${homelab::wallos::port}/health.php"],
     default => [],
   }
   $speedtest_http_targets = $homelab::lan_speedtest::enabled ? {

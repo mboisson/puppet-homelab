@@ -46,6 +46,26 @@ PG_INFO_RE = re.compile(r"\b(?:LOG|DETAIL|HINT|STATEMENT):\s")
 HTTP_ACCESS_RE = re.compile(
     r'"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+[^"]+"\s+(\d{3})\b'
 )
+HEALTHCHECK_ACCESS_RE = re.compile(
+    r'"GET /(?:health|status)\.php(?:\s+HTTP/[0-9.]+)?"\s+200\b'
+)
+STDERR_ERROR_RE = re.compile(
+    r"(?:\b(?:operation not permitted|permission denied|no such file|not found|"
+    r"cannot|failed|failure|refused|timed?\s*out|exception|traceback|segfault|"
+    r"killed|aborted|unreachable|unable to)\b|\b[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception):)",
+    re.IGNORECASE,
+)
+TRACEBACK_START_RE = re.compile(
+    r"^(?:Traceback \(most recent call last\):|"
+    r"Stack \(most recent call last\):|"
+    r"During handling of the above exception,|"
+    r"The above exception was the direct cause of the following exception:)"
+)
+TRACEBACK_FINAL_RE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Warning|Exit|Interrupt)\b(?::|$)"
+)
+MAX_FOLDED_MSG_LEN = 16384
+MAX_FOLD_GAP_NS = 2_000_000_000
 
 RUNNING = True
 
@@ -164,13 +184,33 @@ def detect_level(msg, stream_name):
         if status >= 400:
             return "warn"
         return "info"
-    return "error" if stream_name == "stderr" else "info"
+    if stream_name == "stderr" and STDERR_ERROR_RE.search(head):
+        return "error"
+    return "info"
+
+
+def _is_continuation_line(raw_msg, clean_msg, prev_entry, ts_ns, prev_ts_ns):
+    """Return True if a Docker log line belongs to the preceding multiline event."""
+    if prev_entry is None:
+        return False
+    if ts_ns - prev_ts_ns > MAX_FOLD_GAP_NS:
+        return False
+    if len(prev_entry["_msg"]) + len(clean_msg) + 1 > MAX_FOLDED_MSG_LEN:
+        return False
+    if raw_msg and raw_msg[0] in (" ", "\t"):
+        return True
+    if TRACEBACK_START_RE.match(clean_msg):
+        return True
+    if "Traceback (most recent call last):" in prev_entry["_msg"] and TRACEBACK_FINAL_RE.match(clean_msg):
+        return True
+    return False
 
 
 def parse_log_entries(container_name, container_id, payload, is_tty=False, last_ts_ns=0):
     """Parse Docker log bytes into (entries, max_ts_ns)."""
     entries = []
     max_ns = last_ts_ns
+    prev_ts_ns = 0
     for stream_name, line in decode_docker_stream(payload, is_tty=is_tty):
         if " " not in line:
             continue
@@ -182,8 +222,16 @@ def parse_log_entries(container_name, container_id, payload, is_tty=False, last_
             continue
         if ts_ns > max_ns:
             max_ns = ts_ns
-        clean_msg = ANSI_RE.sub("", msg).strip()
+        raw_clean = ANSI_RE.sub("", msg).rstrip()
+        clean_msg = raw_clean.strip()
         if not clean_msg:
+            continue
+        if HEALTHCHECK_ACCESS_RE.search(clean_msg):
+            continue
+        prev = entries[-1] if entries and entries[-1]["stream"] == stream_name else None
+        if _is_continuation_line(raw_clean, clean_msg, prev, ts_ns, prev_ts_ns):
+            prev["_msg"] = prev["_msg"] + "\n" + raw_clean
+            prev_ts_ns = ts_ns
             continue
         entries.append({
             "_time": ts_str,
@@ -194,6 +242,7 @@ def parse_log_entries(container_name, container_id, payload, is_tty=False, last_
             "stream": stream_name,
             "level": detect_level(clean_msg, stream_name),
         })
+        prev_ts_ns = ts_ns
     return entries, max_ns
 
 

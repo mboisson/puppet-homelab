@@ -186,6 +186,28 @@ class homelab::base (
     notify  => Homelab::Systemd_reload['base'],
   }
 
+  # apt-daily and apt-daily-upgrade call `/usr/lib/apt/apt-helper wait-online`,
+  # which invokes systemd-networkd-wait-online directly (ignoring the drop-in
+  # above) and times out on dual-NIC hosts with an unplugged interface.
+  ['apt-daily.service', 'apt-daily-upgrade.service'].each |$apt_unit| {
+    file { "/etc/systemd/system/${apt_unit}.d":
+      ensure => directory,
+      owner  => 'root',
+      group  => 'root',
+      mode   => '0755',
+    }
+
+    file { "/etc/systemd/system/${apt_unit}.d/homelab.conf":
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0644',
+      content => "# Managed by Puppet (homelab::base)\n[Service]\nExecStartPre=\nExecStartPre=-/usr/lib/systemd/systemd-networkd-wait-online --any --timeout=30\n",
+      require => File["/etc/systemd/system/${apt_unit}.d"],
+      notify  => Homelab::Systemd_reload['base'],
+    }
+  }
+
   # Zero-idle-RAM dynamic SSH login status banner.
   $am_enabled = lookup('homelab::alertmanager::enabled', Boolean, 'first', true)
   $am_port    = lookup('homelab::alertmanager::port', Integer[1, 65535], 'first', 9093)

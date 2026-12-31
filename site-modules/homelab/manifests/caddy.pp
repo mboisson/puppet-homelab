@@ -496,6 +496,7 @@ class homelab::caddy (
     service { 'caddy':
       ensure  => running,
       enable  => true,
+      restart => '/usr/bin/systemctl reload caddy',
       require => [
         Package['caddy'],
         File['/etc/caddy/Caddyfile'],
