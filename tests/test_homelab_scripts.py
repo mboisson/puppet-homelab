@@ -1813,10 +1813,12 @@ class TestVictoriaLogsShippers(unittest.TestCase):
 class TestHubitatGitExporter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.mod = load_epp_module(
-            "hubitat-export.py.epp",
-            replacements={"<%= $config_file %>": "/tmp/hubitat-export.json"},
-        )
+        import importlib.util
+        script_path = REPO_ROOT / "site-modules" / "homelab" / "files" / "hubitat-export.py"
+        spec = importlib.util.spec_from_file_location("hubitat_export", script_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cls.mod = mod
 
     def test_slugify_and_parsers(self):
         self.assertEqual(self.mod.slugify("Rule 5.1: Pompe Piscine (Été)"), "rule-5-1-pompe-piscine-t")

@@ -1,6 +1,3 @@
-<%- |
-  String[1] $config_file,
-| -%>
 #!/usr/bin/env python3
 """Export Hubitat Elevation code, rules, devices & hub metadata to Git.
 
@@ -8,13 +5,13 @@ Managed by Puppet (homelab::hubitat_export).
 
 Pure Python 3 standard library implementation (zero external pip dependencies).
 Reads configuration and optional Hub Login Security credentials from
-<%= $config_file %> (0600), exports deterministic diff-friendly files with
+--config (default: /etc/homelab/hubitat-export/config.json, 0600), exports deterministic diff-friendly files with
 automatic secret redaction and volatile runtime-field stripping, commits only
 when content changes, and pushes to the configured private Git repository when
 the write deploy key is installed.
 
 Usage:
-  homelab-hubitat-export [--dry-run] [--probe] [--no-push] [--hub NAME]
+  hubitat-export.py [--config PATH] [--dry-run] [--probe] [--no-push] [--hub NAME]
 """
 
 import argparse
@@ -35,8 +32,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-CONFIG_PATH = pathlib.Path("<%= $config_file %>")
-LOCK_FILE = pathlib.Path("/run/lock/homelab-hubitat-export.lock")
+DEFAULT_CONFIG_PATH = pathlib.Path("/etc/homelab/hubitat-export/config.json")
+CONFIG_PATH = DEFAULT_CONFIG_PATH
+DEFAULT_LOCK_FILE = pathlib.Path("/run/lock/homelab-hubitat-export.lock")
+LOCK_FILE = DEFAULT_LOCK_FILE
 
 # Case-insensitive substrings in setting/state keys whose non-empty string
 # values are treated as secrets and replaced with "<REDACTED>".
@@ -983,17 +982,20 @@ def write_status(status_path: pathlib.Path, payload: dict):
 
 def main():
     parser = argparse.ArgumentParser(description="Export Hubitat Elevation code, rules & devices to Git.")
+    parser.add_argument("--config", type=pathlib.Path, default=CONFIG_PATH, help="Path to JSON configuration file (default: %(default)s)")
+    parser.add_argument("--lock-file", type=pathlib.Path, default=LOCK_FILE, help="Path to lock file (default: %(default)s)")
     parser.add_argument("--dry-run", action="store_true", help="Fetch and export to a temp dir without committing or pushing")
     parser.add_argument("--probe", action="store_true", help="Read-only probe of Hubitat endpoints and item counts")
     parser.add_argument("--no-push", action="store_true", help="Commit to local Git repo without pushing to GitHub")
     parser.add_argument("--hub", action="append", default=[], help="Export only the specified hub name (repeatable)")
     args = parser.parse_args()
 
-    if not CONFIG_PATH.exists():
-        print(f"ERROR: Config file not found: {CONFIG_PATH}", file=sys.stderr)
+    config_path = args.config.expanduser()
+    if not config_path.exists():
+        print(f"ERROR: Config file not found: {config_path}", file=sys.stderr)
         return 2
 
-    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    cfg = json.loads(config_path.read_text(encoding="utf-8"))
     hubs = cfg.get("hubs") or {}
     if args.hub:
         hubs = {k: v for k, v in hubs.items() if k in args.hub}
@@ -1011,8 +1013,14 @@ def main():
                 failed += 1
         return 1 if failed else 0
 
-    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(LOCK_FILE, "a+", encoding="utf-8") as lock_fh:
+    lock_path = args.lock_file.expanduser()
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_fh = open(lock_path, "a+", encoding="utf-8")
+    except PermissionError:
+        lock_path = pathlib.Path(tempfile.gettempdir()) / "homelab-hubitat-export.lock"
+        lock_fh = open(lock_path, "a+", encoding="utf-8")
+    with lock_fh:
         try:
             fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:

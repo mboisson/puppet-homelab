@@ -17,6 +17,13 @@ class homelab::hubitat_diagnostics (
   String[1] $entrypoint                        = 'run_diagnostics.py',
   String[1] $deploy_key_path                   = '/etc/homelab/hubitat-diagnostics/deploy_key',
   Optional[String[1]] $deploy_key_content      = undef,
+  Optional[String[1]] $site_repo_url           = undef,
+  String[1] $site_repo_branch                  = 'main',
+  String[1] $site_install_dir                  = '/opt/hubitat-diagnostics-config',
+  String[1] $site_deploy_key_path              = '/etc/homelab/hubitat-diagnostics/site_deploy_key',
+  Optional[String[1]] $site_deploy_key_content = undef,
+  String[1] $site_config_file                  = 'site.json',
+  String[1] $checks_dir                        = 'checks',
   Boolean $auto_pull                           = true,
   String[1] $run_schedule                      = '*-*-* 03,09,15,21:30:00',
   String[1] $config_dir                        = '/var/lib/homelab-hubitat-export/repo',
@@ -52,7 +59,12 @@ class homelab::hubitat_diagnostics (
   $active           = $enabled and ($repo_url != undef)
 
   if $enabled {
-    file { [$config_root, $state_dir, $install_dir]:
+    $managed_dirs = $site_repo_url ? {
+      undef   => [$config_root, $state_dir, $install_dir],
+      default => [$config_root, $state_dir, $install_dir, $site_install_dir],
+    }
+
+    file { $managed_dirs:
       ensure  => directory,
       owner   => 'root',
       group   => 'root',
@@ -77,6 +89,18 @@ class homelab::hubitat_diagnostics (
         mode      => '0600',
         show_diff => false,
         content   => "${deploy_key_content}\n",
+        require   => File[$config_root],
+      }
+    }
+
+    if $site_deploy_key_content != undef {
+      file { $site_deploy_key_path:
+        ensure    => file,
+        owner     => 'root',
+        group     => 'root',
+        mode      => '0600',
+        show_diff => false,
+        content   => "${site_deploy_key_content}\n",
         require   => File[$config_root],
       }
     }
@@ -118,7 +142,10 @@ class homelab::hubitat_diagnostics (
       io_scheduling_class   => 'idle',
       protect_home          => true,
       protect_system_strict => true,
-      read_write_paths      => [$install_dir, $state_dir, $textfile_dir, '/run/lock'],
+      read_write_paths      => $site_repo_url ? {
+        undef   => [$install_dir, $state_dir, $textfile_dir, '/run/lock'],
+        default => [$install_dir, $site_install_dir, $state_dir, $textfile_dir, '/run/lock'],
+      },
       after_units           => ['network-online.target', 'victoriametrics.service'],
       wants_units           => ['network-online.target'],
       extra_require         => [File[$runner_script]],

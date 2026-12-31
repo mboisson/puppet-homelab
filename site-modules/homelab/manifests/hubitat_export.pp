@@ -107,9 +107,7 @@ class homelab::hubitat_export (
       owner   => 'root',
       group   => 'root',
       mode    => '0750',
-      content => epp('homelab/hubitat-export.py.epp', {
-        'config_file' => $config_file,
-      }),
+      source  => 'puppet:///modules/homelab/hubitat-export.py',
       require => [
         File[$config_file],
         File[$known_hosts_file],

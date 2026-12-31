@@ -61,13 +61,13 @@ def atomic_write(path: pathlib.Path, content: str, mode: int = 0o644) -> None:
         raise
 
 
-def build_git_env(cfg: dict) -> dict:
+def build_git_env(cfg: dict, key_path_override: str | None = None) -> dict:
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
     repo_url = str(cfg.get("repo_url") or "")
-    if repo_url.startswith(("git@", "ssh://")):
+    if key_path_override or repo_url.startswith(("git@", "ssh://")):
         ssh_parts = ["ssh", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes"]
-        key_path = cfg.get("deploy_key_path")
+        key_path = key_path_override or cfg.get("deploy_key_path")
         if key_path and os.path.isfile(key_path):
             ssh_parts.extend(["-i", str(key_path)])
         kh = cfg.get("known_hosts_file")
@@ -77,15 +77,14 @@ def build_git_env(cfg: dict) -> dict:
     return env
 
 
-def sync_repo(cfg: dict) -> tuple:
-    """Clone or fast-forward/reset the diagnostics repository. Returns (ok, message)."""
-    repo_url = cfg.get("repo_url")
-    if not repo_url:
-        return False, "repo_url is not configured"
-    install_dir = pathlib.Path(cfg["install_dir"])
-    branch = str(cfg.get("repo_branch") or "main")
-    env = build_git_env(cfg)
-
+def sync_single_repo(
+    repo_url: str,
+    branch: str,
+    install_dir: pathlib.Path,
+    env: dict,
+    auto_pull: bool = True,
+) -> tuple:
+    """Clone or fast-forward/reset a Git repository. Returns (ok, message)."""
     if not (install_dir / ".git").is_dir():
         install_dir.parent.mkdir(parents=True, exist_ok=True)
         res = subprocess.run(
@@ -96,10 +95,10 @@ def sync_repo(cfg: dict) -> tuple:
             timeout=120,
         )
         if res.returncode != 0:
-            return False, f"git clone failed: {(res.stderr or res.stdout).strip()[:300]}"
+            return False, f"git clone failed ({repo_url}): {(res.stderr or res.stdout).strip()[:300]}"
         return True, "cloned"
 
-    if not cfg.get("auto_pull", True):
+    if not auto_pull:
         return True, "auto_pull disabled"
 
     fetch = subprocess.run(
@@ -110,7 +109,7 @@ def sync_repo(cfg: dict) -> tuple:
         timeout=60,
     )
     if fetch.returncode != 0:
-        return False, f"git fetch failed (continuing with existing checkout): {(fetch.stderr or fetch.stdout).strip()[:200]}"
+        return False, f"git fetch failed ({repo_url}): {(fetch.stderr or fetch.stdout).strip()[:200]}"
 
     reset = subprocess.run(
         ["git", "-C", str(install_dir), "reset", "--hard", f"origin/{branch}"],
@@ -120,8 +119,38 @@ def sync_repo(cfg: dict) -> tuple:
         timeout=30,
     )
     if reset.returncode != 0:
-        return False, f"git reset failed: {(reset.stderr or reset.stdout).strip()[:200]}"
+        return False, f"git reset failed ({repo_url}): {(reset.stderr or reset.stdout).strip()[:200]}"
     return True, "updated"
+
+
+def sync_repo(cfg: dict) -> tuple:
+    """Sync the diagnostics engine repo and optional private site-config repo."""
+    repo_url = cfg.get("repo_url")
+    if not repo_url:
+        return False, "repo_url is not configured"
+    auto_pull = bool(cfg.get("auto_pull", True))
+    ok, msg = sync_single_repo(
+        str(repo_url),
+        str(cfg.get("repo_branch") or "main"),
+        pathlib.Path(cfg["install_dir"]),
+        build_git_env(cfg),
+        auto_pull=auto_pull,
+    )
+    site_url = cfg.get("site_repo_url")
+    if ok and site_url:
+        site_key = str(cfg.get("site_deploy_key_path") or cfg.get("deploy_key_path") or "")
+        s_env = build_git_env(cfg, key_path_override=site_key if str(site_url).startswith(("git@", "ssh://")) else None)
+        s_ok, s_msg = sync_single_repo(
+            str(site_url),
+            str(cfg.get("site_repo_branch") or "main"),
+            pathlib.Path(cfg["site_install_dir"]),
+            s_env,
+            auto_pull=auto_pull,
+        )
+        if not s_ok:
+            return False, f"site repo sync: {s_msg}"
+        msg = f"{msg}, site: {s_msg}"
+    return ok, msg
 
 
 def materialize_config_dir(cfg: dict, tmp_root: str) -> tuple:
@@ -411,6 +440,14 @@ def main() -> int:
             ]
             if cfg.get("vl_url"):
                 cmd.extend(["--vl-url", str(cfg["vl_url"])])
+            if cfg.get("site_repo_url") and cfg.get("site_install_dir"):
+                sdir = pathlib.Path(cfg["site_install_dir"])
+                sc_path = sdir / str(cfg.get("site_config_file") or "site.json")
+                if sc_path.is_file():
+                    cmd.extend(["--site-config", str(sc_path)])
+                cd_path = sdir / str(cfg.get("checks_dir") or "checks")
+                if cd_path.is_dir():
+                    cmd.extend(["--checks-dir", str(cd_path)])
             if args.check:
                 cmd.extend(["--check", args.check])
             if args.verbose:
