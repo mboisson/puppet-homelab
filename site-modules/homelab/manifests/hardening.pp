@@ -18,6 +18,7 @@ class homelab::hardening (
   String[1] $unattended_auto_reboot_time         = '04:00',
   Array[String[1]] $unattended_extra_origins     = [],
   String[1] $journal_max_use                     = '200M',
+  Enum['debug', 'info', 'notice', 'warning', 'err'] $systemd_log_level = 'notice',
   Boolean $enable_watchdog                       = true,
   String[1] $watchdog_sec                        = '30s',
   String[1] $reboot_watchdog_sec                 = '10min',
@@ -294,6 +295,16 @@ class homelab::hardening (
         ensure => absent,
         notify => Exec['hardening_systemd_reexec'],
       }
+    }
+
+    file { '/etc/systemd/system.conf.d/99-homelab-loglevel.conf':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0644',
+      content => "# Managed by Puppet (homelab::hardening)\n# Suppresses routine info-level Starting/Finished/Deactivated timer chatter\n# from PID 1 (init.scope) while keeping notice/warning/error events and all\n# individual service stdout/stderr logs intact.\n[Manager]\nLogLevel=${systemd_log_level}\n",
+      require => File['/etc/systemd/system.conf.d'],
+      notify  => Exec['hardening_systemd_reexec'],
     }
 
     exec { 'hardening_systemd_reexec':

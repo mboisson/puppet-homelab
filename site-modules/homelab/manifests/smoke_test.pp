@@ -23,6 +23,7 @@ class homelab::smoke_test (
   $opt_vl        = $homelab::victorialogs::enabled ? { true => ['victorialogs'], default => [] }
   $opt_vl_jrn    = ($homelab::victorialogs::enabled and $homelab::victorialogs::enable_journald_upload) ? { true => ['systemd-journal-upload'], default => [] }
   $opt_vl_docker = ($homelab::victorialogs::enabled and $homelab::victorialogs::enable_docker_logs) ? { true => ['homelab-docker-logs'], default => [] }
+  $opt_vl_syslog = ($homelab::victorialogs::enabled and $homelab::victorialogs::syslog_relay_active) ? { true => ['homelab-syslog-relay'], default => [] }
   $opt_vl_hubs   = ($homelab::victorialogs::enabled and $homelab::victorialogs::enable_hubitat_logs) ? {
     true    => keys($homelab::victorialogs::enabled_hubitat_logs).map |$n| { "hubitat2logs@${n}" },
     default => [],
@@ -42,12 +43,12 @@ class homelab::smoke_test (
     default => [],
   }
 
-  $expected_services = $base_services + $opt_docker_fw + $opt_bluetooth + $opt_fail2ban + $opt_grafana + $opt_am + $opt_vl + $opt_vl_jrn + $opt_vl_docker + $opt_vl_hubs + $opt_node_exp + $opt_bb_exp + $opt_dns + $opt_caddy + $opt_cf + $hub_services + $hk_services
+  $expected_services = $base_services + $opt_docker_fw + $opt_bluetooth + $opt_fail2ban + $opt_grafana + $opt_am + $opt_vl + $opt_vl_jrn + $opt_vl_docker + $opt_vl_syslog + $opt_vl_hubs + $opt_node_exp + $opt_bb_exp + $opt_dns + $opt_caddy + $opt_cf + $hub_services + $hk_services
 
   # Services expected to be stopped (e.g. cloudflared when remote_access is false)
   $stopped_cf    = $homelab::remote_access ? { false => ['cloudflared'], default => [] }
   $stopped_caddy = $caddy_active ? { false => ['caddy'], default => [] }
-  $stopped_vl    = $homelab::victorialogs::enabled ? { false => ['victorialogs', 'systemd-journal-upload', 'homelab-docker-logs'], default => [] }
+  $stopped_vl    = $homelab::victorialogs::enabled ? { false => ['victorialogs', 'systemd-journal-upload', 'homelab-docker-logs', 'homelab-syslog-relay'], default => [] }
   $expected_stopped = $stopped_cf + $stopped_caddy + $stopped_vl
 
   # Expected active timers

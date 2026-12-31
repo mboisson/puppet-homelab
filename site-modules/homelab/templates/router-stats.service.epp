@@ -11,6 +11,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+KillMode=process
 ExecStart=<%= $stats_bin %>
 NoNewPrivileges=true
 PrivateTmp=true

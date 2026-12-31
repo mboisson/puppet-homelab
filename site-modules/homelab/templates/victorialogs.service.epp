@@ -20,8 +20,12 @@ ExecStart=<%= $active_bin %> \
   -storageDataPath=<%= $data_dir %> \
   -httpListenAddr=<%= $listen_addr %> \
   -retentionPeriod=<%= $retention_period %><% if $syslog_udp_addr != undef { %> \
-  -syslog.listenAddr.udp=<%= $syslog_udp_addr %><% } %><% if $syslog_tcp_addr != undef { %> \
-  -syslog.listenAddr.tcp=<%= $syslog_tcp_addr %><% } %>
+  -syslog.listenAddr.udp=<%= $syslog_udp_addr %> \
+  '-syslog.extraFields.udp={"source":"router"}' \
+  -syslog.decolorizeFields.udp=_msg<% } %><% if $syslog_tcp_addr != undef { %> \
+  -syslog.listenAddr.tcp=<%= $syslog_tcp_addr %> \
+  '-syslog.extraFields.tcp={"source":"router"}' \
+  -syslog.decolorizeFields.tcp=_msg<% } %>
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5s

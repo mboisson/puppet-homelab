@@ -88,9 +88,10 @@ class homelab::router (
       group   => 'root',
       mode    => '0750',
       content => epp('homelab/router-stats.py.epp', {
-        'config_file'   => $config_file,
-        'textfile_path' => $textfile_path,
-        'leases_cache'  => $leases_cache,
+        'config_file'    => $config_file,
+        'textfile_path'  => $textfile_path,
+        'leases_cache'   => $leases_cache,
+        'control_socket' => "${state_dir}/ssh-control.sock",
       }),
       require => File[$config_file],
     }

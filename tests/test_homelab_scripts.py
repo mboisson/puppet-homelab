@@ -1153,6 +1153,17 @@ class TestAsusRouterIntegration(unittest.TestCase):
         self.assertEqual(parsed["wifi_clients"], {"2.4ghz": 10, "5ghz": 5, "6ghz": 1})
         self.assertEqual(parsed["ovpn_up"], 1)
         self.assertEqual(parsed["wg_up"], 1)
+
+        # ControlMaster multiplexing is enabled when a writable control_path is given
+        cfg = {"ssh_key_path": "/tmp/key", "ssh_user": "admin", "host": "192.0.2.1"}
+        cmd_no_ctrl = mod.build_ssh_cmd(cfg, "stats")
+        self.assertNotIn("ControlMaster=auto", cmd_no_ctrl)
+        with tempfile.TemporaryDirectory() as td:
+            ctrl = pathlib.Path(td) / "ssh-control.sock"
+            cmd_ctrl = mod.build_ssh_cmd(cfg, "stats", control_path=ctrl)
+            self.assertIn("ControlMaster=auto", cmd_ctrl)
+            self.assertIn(f"ControlPath={ctrl}", cmd_ctrl)
+            self.assertIn("ControlPersist=3600", cmd_ctrl)
         self.assertEqual(parsed["wg_peers_total"], 2)
         self.assertEqual(parsed["wg_peers_active"], 1)
         self.assertEqual(len(parsed["aimesh_nodes"]), 2)
@@ -1662,6 +1673,46 @@ class TestVictoriaLogsShippers(unittest.TestCase):
 
         with self.assertRaises(ConnectionError):
             mod.read_ws_frame(MidFrameTimeoutSock())
+
+    def test_syslog_relay_dropbear_and_asuswrt_normalization(self):
+        mod = load_epp_module(
+            "syslog-relay.py.epp",
+            replacements={
+                "<%= $listen_addr %>": "0.0.0.0",
+                "<%= $listen_port %>": "1514",
+                "<%= $forward_addr %>": "127.0.0.1",
+                "<%= $forward_port %>": "15140",
+            },
+        )
+        # Dropbear authorized_keys option warnings are dropped (with or without hostname/pid)
+        self.assertIsNone(mod.process_syslog_packet(
+            b"<36>Dec 31 08:15:25 RT-BE92U dropbear[1234]: Restrict option set"
+        ))
+        self.assertIsNone(mod.process_syslog_packet(
+            b"<36>Dec 31 08:15:25 dropbear[1234]: Port forwarding disabled."
+        ))
+        self.assertIsNone(mod.process_syslog_packet(
+            b"<36>Dec 31 08:15:25 RT-BE92U dropbear: Agent forwarding disabled."
+        ))
+        # Genuine Dropbear auth logs pass through unchanged
+        auth_pkt = b"<37>Dec 31 08:15:25 RT-BE92U dropbear[1234]: Pubkey auth succeeded for 'admin'"
+        self.assertEqual(mod.process_syslog_packet(auth_pkt), auth_pkt)
+
+        # AsusWRT <0> routine daemons are normalized to <14> (user.info)
+        wd_pkt = b"<0>Dec 31 10:29:38 RT-BE92U WATCHDOG: [FAUPGRADE] check once"
+        self.assertEqual(
+            mod.process_syslog_packet(wd_pkt),
+            b"<14>Dec 31 10:29:38 RT-BE92U WATCHDOG: [FAUPGRADE] check once",
+        )
+        # AsusWRT <0> acsd aborts are normalized to <12> (user.warning), even without hostname
+        acsd_pkt = b"<0>Dec 31 13:06:56 acsd: acsd_main_loop(1370): sync_id: 38606, status:4"
+        self.assertEqual(
+            mod.process_syslog_packet(acsd_pkt),
+            b"<12>Dec 31 13:06:56 acsd: acsd_main_loop(1370): sync_id: 38606, status:4",
+        )
+        # Real kernel <0> emergency is preserved untouched
+        kern_emerg = b"<0>Dec 31 13:06:56 RT-BE92U kernel: Kernel panic - not syncing"
+        self.assertEqual(mod.process_syslog_packet(kern_emerg), kern_emerg)
 
 
 class TestHubitatGitExporter(unittest.TestCase):

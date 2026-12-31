@@ -2,6 +2,7 @@
   String[1] $config_file,
   String[1] $textfile_path,
   String[1] $leases_cache,
+  String[1] $control_socket,
 | -%>
 #!/usr/bin/env python3
 """Collect ASUS AsusWRT router telemetry, DHCP leases, and security/firmware audit over SSH.
@@ -26,6 +27,7 @@ import time
 CONFIG_PATH = pathlib.Path("<%= $config_file %>")
 TEXTFILE_PATH = pathlib.Path("<%= $textfile_path %>")
 LEASES_CACHE_PATH = pathlib.Path("<%= $leases_cache %>")
+CONTROL_SOCKET = pathlib.Path("<%= $control_socket %>")
 
 REMOTE_STATS_CMD = (
     'echo "===NVRAM==="; '
@@ -75,7 +77,7 @@ def atomic_write(path: pathlib.Path, content: str, mode: int = 0o644) -> None:
         raise
 
 
-def build_ssh_cmd(cfg: dict, remote_cmd: str) -> list:
+def build_ssh_cmd(cfg: dict, remote_cmd: str, control_path: pathlib.Path = None) -> list:
     cmd = [
         "/usr/bin/ssh",
         "-i", str(cfg["ssh_key_path"]),
@@ -83,9 +85,15 @@ def build_ssh_cmd(cfg: dict, remote_cmd: str) -> list:
         "-o", "IdentitiesOnly=yes",
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=8",
-        "-o", "ServerAliveInterval=5",
+        "-o", "ServerAliveInterval=30",
         "-o", "ServerAliveCountMax=2",
     ]
+    if control_path is not None and control_path.parent.is_dir() and os.access(control_path.parent, os.W_OK):
+        cmd.extend([
+            "-o", "ControlMaster=auto",
+            "-o", f"ControlPath={control_path}",
+            "-o", "ControlPersist=3600",
+        ])
     kh = cfg.get("known_hosts_path")
     if kh and pathlib.Path(kh).is_file():
         cmd.extend(["-o", f"UserKnownHostsFile={kh}", "-o", "StrictHostKeyChecking=yes"])
@@ -443,12 +451,25 @@ def main() -> int:
 
     try:
         remote_cmd = "stats" if cfg.get("use_forced_command", True) else REMOTE_STATS_CMD
+        ctrl = CONTROL_SOCKET if (not dry_run and not audit_mode) else None
         proc = subprocess.run(
-            build_ssh_cmd(cfg, remote_cmd),
+            build_ssh_cmd(cfg, remote_cmd, control_path=ctrl),
             capture_output=True,
             text=True,
             timeout=20,
         )
+        # If a multiplexed socket went stale (e.g., router reboot), drop it and retry once.
+        if proc.returncode != 0 and ctrl is not None and ctrl.exists():
+            try:
+                ctrl.unlink()
+            except OSError:
+                pass
+            proc = subprocess.run(
+                build_ssh_cmd(cfg, remote_cmd, control_path=ctrl),
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
         if proc.returncode != 0:
             raise RuntimeError(proc.stderr.strip() or f"ssh exit {proc.returncode}")
         parsed = parse_router_snapshot(proc.stdout, extra_ifaces=cfg.get("tracked_ifaces"))

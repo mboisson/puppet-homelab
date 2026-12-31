@@ -1,0 +1,30 @@
+<%- |
+  String[1] $relay_bin,
+| -%>
+# Managed by Puppet (homelab::victorialogs)
+[Unit]
+Description=Filter & normalize LAN UDP syslog before VictoriaLogs
+After=network-online.target victorialogs.service
+Wants=network-online.target victorialogs.service
+
+[Service]
+Type=simple
+User=victorialogs
+Group=victorialogs
+ExecStart=/usr/bin/python3 <%= $relay_bin %>
+Restart=always
+RestartSec=3s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

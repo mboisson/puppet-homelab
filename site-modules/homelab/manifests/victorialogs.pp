@@ -26,8 +26,10 @@ class homelab::victorialogs (
   Array[String[1]] $docker_exclude_containers  = [],
   Boolean $enable_syslog_udp                   = false,
   Boolean $enable_syslog_tcp                   = false,
+  Boolean $enable_syslog_filter                = true,
   String[1] $syslog_bind_addr                  = '0.0.0.0',
   Integer[1, 65535] $syslog_port               = 1514,
+  Integer[1, 65535] $syslog_internal_port      = 15140,
   Boolean $enable_hubitat_logs                 = false,
   Hash[String[1], Hash] $hubitat_instances     = {},
   Array[String[1]] $allowed_cidrs              = [],
@@ -42,8 +44,13 @@ class homelab::victorialogs (
   $docker_state    = '/var/lib/homelab-docker-logs'
   $hubitat_shipper = '/usr/local/sbin/hubitat2logs'
   $hubitat_cfg     = '/etc/homelab/hubitat-logs.json'
+  $syslog_relay    = '/usr/local/sbin/homelab-syslog-relay'
   $ingest_url      = "http://127.0.0.1:${port}"
-  $syslog_udp_addr = $enable_syslog_udp ? { true => "${syslog_bind_addr}:${syslog_port}", default => undef }
+  $syslog_relay_active = $enable_syslog_udp and $enable_syslog_filter
+  $syslog_udp_addr = $enable_syslog_udp ? {
+    true    => ($enable_syslog_filter ? { true => "127.0.0.1:${syslog_internal_port}", default => "${syslog_bind_addr}:${syslog_port}" }),
+    default => undef,
+  }
   $syslog_tcp_addr = $enable_syslog_tcp ? { true => "${syslog_bind_addr}:${syslog_port}", default => undef }
 
   $shared_log_hubs = $homelab::hubitat_hubs.filter |$_, $cfg| {
@@ -401,12 +408,62 @@ class homelab::victorialogs (
         }
       }
     }
+    # -------------------------------------------------------------------------
+    # 4. LAN UDP syslog filter/normalizer -> VictoriaLogs (optional)
+    # -------------------------------------------------------------------------
+    if $syslog_relay_active {
+      file { $syslog_relay:
+        ensure  => file,
+        owner   => 'root',
+        group   => 'victorialogs',
+        mode    => '0750',
+        content => epp('homelab/syslog-relay.py.epp', {
+          'listen_addr'  => $syslog_bind_addr,
+          'listen_port'  => $syslog_port,
+          'forward_addr' => '127.0.0.1',
+          'forward_port' => $syslog_internal_port,
+        }),
+        require => Group['victorialogs'],
+        notify  => Service['homelab-syslog-relay'],
+      }
+
+      file { '/etc/systemd/system/homelab-syslog-relay.service':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0644',
+        content => epp('homelab/syslog-relay.service.epp', {
+          'relay_bin' => $syslog_relay,
+        }),
+        require => File[$syslog_relay],
+        notify  => [
+          Homelab::Systemd_reload['victorialogs'],
+          Service['homelab-syslog-relay'],
+        ],
+      }
+
+      service { 'homelab-syslog-relay':
+        ensure  => running,
+        enable  => true,
+        require => [
+          Service['victorialogs'],
+          File['/etc/systemd/system/homelab-syslog-relay.service'],
+          Homelab::Systemd_reload['victorialogs'],
+        ],
+      }
+    } else {
+      service { 'homelab-syslog-relay':
+        ensure => stopped,
+        enable => false,
+      }
+    }
   } else {
     service { [
       'victorialogs',
       'victorialogs-update.timer',
       'systemd-journal-upload',
       'homelab-docker-logs',
+      'homelab-syslog-relay',
     ]:
       ensure => stopped,
       enable => false,
