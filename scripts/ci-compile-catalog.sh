@@ -127,6 +127,7 @@ EXPECTED_CLASSES=(
   "homelab::dns"
   "homelab::cloudflared"
   "homelab::backup"
+  "homelab::jobs"
   "homelab::update_alerts"
   "homelab::smoke_test"
 )
@@ -226,6 +227,7 @@ json_targets = %w[
   /var/www/homelab-portal/config.json
   /etc/homelab/backup/hubitat-hubs.json
   /etc/homelab/backup/extra-paths.json
+  /etc/homelab/jobs/jobs.json
   /etc/grafana/homelab-users.json
   /etc/grafana/homelab-gitsync.json
   /etc/grafana/homelab-alerting.json

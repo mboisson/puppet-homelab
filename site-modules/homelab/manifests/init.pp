@@ -50,6 +50,7 @@ class homelab (
   include homelab::dns
   include homelab::cloudflared
   include homelab::backup
+  include homelab::jobs
   include homelab::update_alerts
   include homelab::smoke_test
 

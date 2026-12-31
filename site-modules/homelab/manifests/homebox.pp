@@ -220,9 +220,12 @@ class homelab::homebox (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/docker-compose-update.timer.epp', {
-      'service_label' => 'Homebox',
-      'schedule'      => $auto_update_schedule,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Weekly Homebox container update timer',
+      'managed_by'           => 'homelab::homebox',
+      'schedule'             => $auto_update_schedule,
+      'randomized_delay_sec' => '10m',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/homebox-update.service'],
     notify  => [

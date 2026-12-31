@@ -138,16 +138,22 @@ for sh_tpl in sh_tpls:
             raise SystemExit(f"bash -n failed on {sh_tpl}: {res.stderr}")
 print(f"  Bash syntax OK: {len(sh_scripts)} scripts, {len(sh_tpls)} .sh.epp templates")
 
-# 4c. EPP parameter matching across manifests
-epp_params = {}
+# 4c. EPP parameter matching across manifests (supports optional `= default` params)
+epp_all = {}
+epp_required = {}
 for p in sorted((root / "site-modules/homelab/templates").glob("*.epp")):
     txt = p.read_text(encoding="utf-8")
     m = re.match(r"\A<%-?[ \t]*\|(.*?)\|[ \t]*-?%>", txt, flags=re.S)
-    params = set()
+    all_p = set()
+    req_p = set()
     if m:
-        for pm in re.finditer(r"\$([a-zA-Z_][a-zA-Z0-9_]*)", m.group(1)):
-            params.add(pm.group(1))
-    epp_params[p.name] = params
+        for pm in re.finditer(r"\$([a-zA-Z_][a-zA-Z0-9_]*)\s*(=)?", m.group(1)):
+            pname = pm.group(1)
+            all_p.add(pname)
+            if not pm.group(2):
+                req_p.add(pname)
+    epp_all[p.name] = all_p
+    epp_required[p.name] = req_p
 
 manifests = sorted((root / "site-modules/homelab/manifests").glob("*.pp"))
 errors = []
@@ -155,20 +161,20 @@ for mf in manifests:
     txt = mf.read_text(encoding="utf-8")
     for m in re.finditer(r"epp\(\s*'homelab/([^']+)'\s*(?:,\s*\{(.*?)\}\s*)?\)", txt, flags=re.S):
         tpl = m.group(1)
-        if tpl not in epp_params:
+        if tpl not in epp_all:
             errors.append(f"{mf}: missing template {tpl}")
             continue
         passed = set()
         if m.group(2):
             for km in re.finditer(r"'([a-zA-Z_][a-zA-Z0-9_]*)'\s*=>", m.group(2)):
                 passed.add(km.group(1))
-        missing = epp_params[tpl] - passed
-        extra = passed - epp_params[tpl]
+        missing = epp_required[tpl] - passed
+        extra = passed - epp_all[tpl]
         if missing or extra:
             errors.append(f"{mf} -> {tpl}: missing={missing}, extra={extra}")
 if errors:
     raise SystemExit("EPP parameter errors:\n" + "\n".join(errors))
-print(f"  EPP params OK: {len(manifests)} manifests, {len(epp_params)} EPP templates")
+print(f"  EPP params OK: {len(manifests)} manifests, {len(epp_all)} EPP templates")
 
 # 4c-2. Check for reserved Puppet class/define parameter names (catches CI failures on macOS)
 reserved_params = {

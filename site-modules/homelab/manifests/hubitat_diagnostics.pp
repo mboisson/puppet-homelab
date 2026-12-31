@@ -51,8 +51,6 @@ class homelab::hubitat_diagnostics (
 
   $active           = $enabled and ($repo_url != undef)
 
-  homelab::systemd_reload { 'hubitat_diagnostics': }
-
   if $enabled {
     file { [$config_root, $state_dir, $install_dir]:
       ensure  => directory,
@@ -107,49 +105,28 @@ class homelab::hubitat_diagnostics (
       ],
     }
 
-    file { '/etc/systemd/system/homelab-hubitat-diagnostics.service':
-      ensure  => file,
-      owner   => 'root',
-      group   => 'root',
-      mode    => '0644',
-      content => epp('homelab/hubitat-diagnostics.service.epp', {
-        'runner_script' => $runner_script,
-        'install_dir'   => $install_dir,
-        'state_dir'     => $state_dir,
-        'textfile_dir'  => $textfile_dir,
-      }),
-      require => File[$runner_script],
-      notify  => Homelab::Systemd_reload['hubitat_diagnostics'],
-    }
-
-    file { '/etc/systemd/system/homelab-hubitat-diagnostics.timer':
-      ensure  => file,
-      owner   => 'root',
-      group   => 'root',
-      mode    => '0644',
-      content => epp('homelab/hubitat-diagnostics.timer.epp', {
-        'schedule' => $run_schedule,
-      }),
-      require => File['/etc/systemd/system/homelab-hubitat-diagnostics.service'],
-      notify  => [
-        Homelab::Systemd_reload['hubitat_diagnostics'],
-        Service['homelab-hubitat-diagnostics.timer'],
-      ],
-    }
-
-    service { 'homelab-hubitat-diagnostics.timer':
-      ensure  => $active ? { true => running, default => stopped },
-      enable  => $active,
-      require => [
-        File['/etc/systemd/system/homelab-hubitat-diagnostics.service'],
-        File['/etc/systemd/system/homelab-hubitat-diagnostics.timer'],
-        Homelab::Systemd_reload['hubitat_diagnostics'],
-      ],
+    homelab::job { 'hubitat_diagnostics':
+      enabled               => $active,
+      unit_name             => 'homelab-hubitat-diagnostics',
+      description           => 'Run Hubitat Elevation static and behavioral diagnostics suite',
+      managed_by            => 'homelab::hubitat_diagnostics',
+      exec_command          => $runner_script,
+      on_calendar           => $run_schedule,
+      randomized_delay_sec  => '2m',
+      persistent            => true,
+      nice                  => 10,
+      io_scheduling_class   => 'idle',
+      protect_home          => true,
+      protect_system_strict => true,
+      read_write_paths      => [$install_dir, $state_dir, $textfile_dir, '/run/lock'],
+      after_units           => ['network-online.target', 'victoriametrics.service'],
+      wants_units           => ['network-online.target'],
+      extra_require         => [File[$runner_script]],
     }
   } else {
-    service { 'homelab-hubitat-diagnostics.timer':
-      ensure => stopped,
-      enable => false,
+    homelab::job { 'hubitat_diagnostics':
+      enabled   => false,
+      unit_name => 'homelab-hubitat-diagnostics',
     }
 
     file { [$config_file, $textfile_path]:

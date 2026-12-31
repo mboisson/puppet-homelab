@@ -259,7 +259,13 @@ class homelab::nextcloud (
       owner   => 'root',
       group   => 'root',
       mode    => '0644',
-      content => epp('homelab/nextcloud-cron.timer.epp'),
+      content => epp('homelab/generic.timer.epp', {
+        'description'  => 'Nextcloud 5-minute background cron timer',
+        'managed_by'   => 'homelab::nextcloud',
+        'on_boot_sec'  => '3min',
+        'interval'     => '5min',
+        'accuracy_sec' => '30s',
+      }),
       require => File['/etc/systemd/system/nextcloud-cron.service'],
       notify  => [
         Homelab::Systemd_reload['nextcloud'],
@@ -314,9 +320,12 @@ class homelab::nextcloud (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/docker-compose-update.timer.epp', {
-      'service_label' => 'Nextcloud',
-      'schedule'      => $auto_update_schedule,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Weekly Nextcloud container update timer',
+      'managed_by'           => 'homelab::nextcloud',
+      'schedule'             => $auto_update_schedule,
+      'randomized_delay_sec' => '10m',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/nextcloud-update.service'],
     notify  => [

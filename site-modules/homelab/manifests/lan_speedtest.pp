@@ -98,9 +98,12 @@ class homelab::lan_speedtest (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/docker-compose-update.timer.epp', {
-      'service_label' => 'LAN Speedtest (OpenSpeedTest)',
-      'schedule'      => $auto_update_schedule,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Weekly LAN Speedtest (OpenSpeedTest) container update timer',
+      'managed_by'           => 'homelab::lan_speedtest',
+      'schedule'             => $auto_update_schedule,
+      'randomized_delay_sec' => '10m',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/lan-speedtest-update.service'],
     notify  => [

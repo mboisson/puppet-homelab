@@ -160,8 +160,12 @@ class homelab::update_alerts (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/update-check.timer.epp', {
-      'schedule' => $run_schedule,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Daily homelab update and reboot-required check timer',
+      'managed_by'           => 'homelab::update_alerts',
+      'schedule'             => $run_schedule,
+      'randomized_delay_sec' => '10min',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/homelab-update-check.service'],
     notify  => [

@@ -1,0 +1,35 @@
+<%- |
+  String[1]           $description,
+  String[1]           $managed_by           = 'homelab',
+  Optional[String[1]] $schedule             = undef,
+  Optional[String[1]] $interval             = undef,
+  Optional[String[1]] $on_boot_sec          = undef,
+  Optional[String[1]] $randomized_delay_sec = undef,
+  Optional[String[1]] $accuracy_sec         = undef,
+  Optional[Boolean]   $persistent           = undef,
+| -%>
+# Managed by Puppet (<%= $managed_by %>)
+[Unit]
+Description=<%= $description %>
+
+[Timer]
+<% if $schedule != undef { -%>
+OnCalendar=<%= $schedule %>
+<% } else { -%>
+<%   if $on_boot_sec != undef { -%>
+OnBootSec=<%= $on_boot_sec %>
+<%   } -%>
+OnUnitActiveSec=<%= $interval %>
+<% } -%>
+<% if $accuracy_sec != undef { -%>
+AccuracySec=<%= $accuracy_sec %>
+<% } -%>
+<% if $randomized_delay_sec != undef { -%>
+RandomizedDelaySec=<%= $randomized_delay_sec %>
+<% } -%>
+<% if $persistent != undef { -%>
+Persistent=<%= $persistent ? { true => 'true', default => 'false' } %>
+<% } -%>
+
+[Install]
+WantedBy=timers.target

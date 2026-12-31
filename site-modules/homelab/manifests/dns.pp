@@ -316,8 +316,12 @@ class homelab::dns (
       owner   => 'root',
       group   => 'root',
       mode    => '0644',
-      content => epp('homelab/dns-report.timer.epp', {
-        'schedule' => $report_schedule,
+      content => epp('homelab/generic.timer.epp', {
+        'description'          => 'Scheduled AdGuard Home blocked-DNS summary email timer',
+        'managed_by'           => 'homelab::dns',
+        'schedule'             => $report_schedule,
+        'randomized_delay_sec' => '10min',
+        'persistent'           => true,
       }),
       require => File['/etc/systemd/system/homelab-dns-report.service'],
       notify  => [
@@ -389,8 +393,12 @@ class homelab::dns (
         owner   => 'root',
         group   => 'root',
         mode    => '0644',
-        content => epp('homelab/adguard-stats-exporter.timer.epp', {
-          'interval' => $stats_exporter_interval,
+        content => epp('homelab/generic.timer.epp', {
+          'description'  => 'Periodic AdGuard Home DNS metrics export',
+          'managed_by'   => 'homelab::dns',
+          'on_boot_sec'  => '1min',
+          'interval'     => $stats_exporter_interval,
+          'accuracy_sec' => '10s',
         }),
         require => File['/etc/systemd/system/homelab-adguard-stats.service'],
         notify  => [

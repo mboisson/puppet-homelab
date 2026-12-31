@@ -269,8 +269,13 @@ class homelab::autodeploy (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/autodeploy.timer.epp', {
-      'interval' => $interval,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Periodically check GitHub for puppet-homelab updates',
+      'managed_by'           => 'homelab::autodeploy',
+      'on_boot_sec'          => '2min',
+      'interval'             => $interval,
+      'randomized_delay_sec' => '15s',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/puppet-homelab-sync.service'],
     notify  => [

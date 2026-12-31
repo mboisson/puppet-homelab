@@ -1,0 +1,86 @@
+<%- |
+  String[1]           $job_name,
+  String[1]           $source_type,
+  Optional[String[1]] $local_path        = undef,
+  Optional[String[1]] $repo_url          = undef,
+  Optional[String[1]] $repo_branch       = undef,
+  Optional[String[1]] $repo_dir          = undef,
+  Optional[String[1]] $entrypoint        = undef,
+  Boolean             $auto_pull         = false,
+  Optional[String[1]] $deploy_key_path   = undef,
+  Optional[String[1]] $known_hosts_file  = undef,
+  Array[String[1]]    $args              = [],
+| -%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Managed by Puppet (homelab::job[<%= $job_name %>])
+# Executes a configured job from a local path, git repo, or existing repo.
+
+<% if $source_type == 'git' { -%>
+REPO_URL="<%= $repo_url %>"
+REPO_BRANCH="<%= $repo_branch ? { undef => 'main', default => $repo_branch } %>"
+REPO_DIR="<%= $repo_dir %>"
+ENTRYPOINT="<%= $entrypoint %>"
+AUTO_PULL="<%= $auto_pull ? { true => 'true', default => 'false' } %>"
+DEPLOY_KEY="<%= $deploy_key_path ? { undef => '', default => $deploy_key_path } %>"
+KNOWN_HOSTS="<%= $known_hosts_file ? { undef => '', default => $known_hosts_file } %>"
+
+if [[ -n "${DEPLOY_KEY}" && -r "${DEPLOY_KEY}" ]]; then
+  SSH_CMD="ssh -i '${DEPLOY_KEY}' -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15"
+  if [[ -n "${KNOWN_HOSTS}" && -r "${KNOWN_HOSTS}" ]]; then
+    SSH_CMD="${SSH_CMD} -o UserKnownHostsFile='${KNOWN_HOSTS}' -o StrictHostKeyChecking=yes"
+  else
+    SSH_CMD="${SSH_CMD} -o StrictHostKeyChecking=accept-new"
+  fi
+  export GIT_SSH_COMMAND="${SSH_CMD}"
+fi
+
+if [[ ! -d "${REPO_DIR}/.git" ]]; then
+  mkdir -p "$(dirname "${REPO_DIR}")"
+  /usr/bin/git clone --branch "${REPO_BRANCH}" --single-branch "${REPO_URL}" "${REPO_DIR}"
+elif [[ "${AUTO_PULL}" == "true" ]]; then
+  if ! /usr/bin/git -C "${REPO_DIR}" pull --ff-only origin "${REPO_BRANCH}"; then
+    echo "WARNING: git pull failed for job '<%= $job_name %>'; running existing checkout." >&2
+  fi
+fi
+
+TARGET="${REPO_DIR}/${ENTRYPOINT}"
+<% } elsif $source_type == 'existing_repo' { -%>
+REPO_DIR="<%= $repo_dir %>"
+ENTRYPOINT="<%= $entrypoint %>"
+AUTO_PULL="<%= $auto_pull ? { true => 'true', default => 'false' } %>"
+
+if [[ ! -d "${REPO_DIR}" ]]; then
+  echo "ERROR: Existing repository directory not found for job '<%= $job_name %>': ${REPO_DIR}" >&2
+  exit 1
+fi
+
+if [[ "${AUTO_PULL}" == "true" && -d "${REPO_DIR}/.git" ]]; then
+  if ! /usr/bin/git -C "${REPO_DIR}" pull --ff-only; then
+    echo "WARNING: git pull failed for existing repo '${REPO_DIR}'; running existing checkout." >&2
+  fi
+fi
+
+TARGET="${REPO_DIR}/${ENTRYPOINT}"
+<% } else { -%>
+TARGET="<%= $local_path %>"
+<% } -%>
+
+if [[ ! -e "${TARGET}" ]]; then
+  echo "ERROR: Job '<%= $job_name %>' entrypoint not found: ${TARGET}" >&2
+  exit 1
+fi
+
+JOB_ARGS=(<% $args.each |$a| { %>"<%= $a.regsubst('(["\\\\$`])', '\\\\\1', 'G') %>" <% } %>)
+
+if [[ -x "${TARGET}" ]]; then
+  exec "${TARGET}" "${JOB_ARGS[@]}"
+elif [[ "${TARGET}" == *.py ]]; then
+  exec /usr/bin/python3 "${TARGET}" "${JOB_ARGS[@]}"
+elif [[ "${TARGET}" == *.sh ]]; then
+  exec /usr/bin/bash "${TARGET}" "${JOB_ARGS[@]}"
+else
+  echo "ERROR: Job '<%= $job_name %>' entrypoint is not executable: ${TARGET}" >&2
+  exit 1
+fi

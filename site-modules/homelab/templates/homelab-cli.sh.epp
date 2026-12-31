@@ -33,6 +33,7 @@ Commands:
   test [args...]            Run end-to-end homelab-smoke-test (--json, --skip-external, --strict)
   sync [--force]            Pull GPG-verified commits and apply Puppet immediately
   backup [args...]          Run homelab-backup (--check, --verify-restore, --snapshots, --target NAME)
+  jobs [name] [options]     List periodic jobs, or run/inspect a job (--status, --logs [lines])
   hubitat-export [args...]  Run Hubitat Git exporter (--probe, --dry-run, --no-push, --hub NAME)
   hubitat-diag [args...]    Run Hubitat diagnostics suite (--status, --dry-run, --mode, --check)
   nextcloud-occ [args...]   Run Nextcloud occ inside container (e.g. status, user:list, files:scan)
@@ -47,6 +48,78 @@ Log aliases:
   ha<% $ha_log_aliases.each |$alias_name, $_cname| { %>, <%= $alias_name %><% } %>, scrypted, homebox, wallos, speedtest, nextcloud, nextcloud-db, nextcloud-redis (Docker containers)
   sync, backup, hubitat-export, hubitat-diag, vm, vl, docker-logs, hubitat-logs, grafana, alerts, dns, unbound, caddy, cloudflared, hubitat, healthkit, smartd, router
 EOF
+}
+
+cmd_jobs() {
+  local jobs_json="/etc/homelab/jobs/jobs.json"
+  local job_name="${1:-}"
+  shift || true
+
+  if [[ -z "${job_name}" || "${job_name}" == "--list" || "${job_name}" == "list" ]]; then
+    if [[ ! -r "${jobs_json}" ]]; then
+      echo "No jobs configured (${jobs_json} not found)."
+      return 0
+    fi
+    python3 - "${jobs_json}" <<'PY'
+import json, pathlib, subprocess, sys
+data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+if not data:
+    print("No custom jobs configured.")
+    raise SystemExit(0)
+print(f"{'JOB':<24} {'TIMER':<10} {'WHEN':<24} DESCRIPTION")
+for name, cfg in sorted(data.items()):
+    unit = cfg.get("unit") or f"homelab-job-{name}"
+    when = cfg.get("schedule") or (f"every {cfg['interval']}" if cfg.get("interval") else "-")
+    desc = cfg.get("description") or ""
+    rc = subprocess.run(
+        ["systemctl", "is-active", "--quiet", f"{unit}.timer"],
+        check=False,
+    ).returncode
+    state = "active" if rc == 0 else "inactive"
+    print(f"{name:<24} {state:<10} {when:<24} {desc}")
+PY
+    return 0
+  fi
+
+  local unit=""
+  if [[ -r "${jobs_json}" ]]; then
+    unit="$(python3 - "${jobs_json}" "${job_name}" <<'PY'
+import json, pathlib, sys
+data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+entry = data.get(sys.argv[2])
+if entry:
+    print(entry.get("unit") or f"homelab-job-{sys.argv[2]}")
+PY
+)"
+  fi
+  if [[ -z "${unit}" ]]; then
+    echo "ERROR: Unknown job '${job_name}'. Run 'homelab jobs' to list configured jobs." >&2
+    exit 2
+  fi
+
+  local sub="${1:-run}"
+  case "${sub}" in
+    --status|status)
+      run_as_root /usr/bin/systemctl status --no-pager "${unit}.service" "${unit}.timer"
+      ;;
+    --logs|logs)
+      local lines="${2:-60}"
+      if [[ ! "${lines}" =~ ^[0-9]+$ ]]; then
+        echo "ERROR: lines must be an integer (got '${lines}')." >&2
+        exit 2
+      fi
+      run_as_root /usr/bin/journalctl -u "${unit}.service" -n "${lines}" --no-pager
+      ;;
+    run|--run)
+      echo "==> Running job '${job_name}' (${unit}.service)..."
+      run_as_root /usr/bin/systemctl start "${unit}.service"
+      echo "==> Job '${job_name}' completed successfully."
+      ;;
+    *)
+      echo "Usage: homelab jobs [name] [run|--status|--logs [lines]]" >&2
+      exit 2
+      ;;
+  esac
 }
 
 cmd_alert_test() {
@@ -170,6 +243,9 @@ case "${cmd}" in
     ;;
   backup)
     run_as_root /usr/local/sbin/homelab-backup "$@"
+    ;;
+  jobs)
+    cmd_jobs "$@"
     ;;
   hubitat-export)
     run_as_root /usr/local/sbin/homelab-hubitat-export "$@"

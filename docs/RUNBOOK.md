@@ -14,6 +14,7 @@ Managed by `homelab::base` at `/usr/local/bin/homelab` (automatically invokes `s
 | `homelab test` | Run end-to-end `homelab-smoke-test` (supports `--skip-external`, `--json`, `--strict`) |
 | `homelab sync [--force]` | Pull GPG-verified commits from GitHub and run `puppet apply` now |
 | `homelab backup` | Run an immediate Restic backup (supports `--check`, `--verify-restore`, `--snapshots`, `--target NAME`) |
+| `homelab jobs [name] [run\|--status\|--logs]` | List configured periodic jobs and timer status, or run/inspect a specific job |
 | `homelab hubitat-export` | Run the Hubitat Git exporter now (supports `--probe`, `--dry-run`, `--no-push`, `--hub NAME`) |
 | `homelab hubitat-diag` | Run the Hubitat diagnostics suite now (supports `--status`, `--dry-run`, `--mode`, `--check`, `-v`) |
 | `homelab nextcloud-occ <args>` | Run Nextcloud `occ` inside the container (e.g. `status`, `user:list`, `files:scan --all`) |

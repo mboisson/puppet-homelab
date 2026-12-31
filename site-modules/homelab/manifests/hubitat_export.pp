@@ -135,8 +135,12 @@ class homelab::hubitat_export (
       owner   => 'root',
       group   => 'root',
       mode    => '0644',
-      content => epp('homelab/hubitat-export.timer.epp', {
-        'schedule' => $run_schedule,
+      content => epp('homelab/generic.timer.epp', {
+        'description'          => 'Daily Hubitat Elevation Git export timer',
+        'managed_by'           => 'homelab::hubitat_export',
+        'schedule'             => $run_schedule,
+        'randomized_delay_sec' => '5min',
+        'persistent'           => true,
       }),
       require => File['/etc/systemd/system/homelab-hubitat-export.service'],
       notify  => [

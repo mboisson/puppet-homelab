@@ -218,8 +218,12 @@ class homelab::victoriametrics (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/victoriametrics-update.timer.epp', {
-      'schedule' => $auto_update_schedule,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Scheduled VictoriaMetrics release update timer',
+      'managed_by'           => 'homelab::victoriametrics',
+      'schedule'             => $auto_update_schedule,
+      'randomized_delay_sec' => '15min',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/victoriametrics-update.service'],
     notify  => [

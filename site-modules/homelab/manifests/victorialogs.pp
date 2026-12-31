@@ -181,8 +181,12 @@ class homelab::victorialogs (
       owner   => 'root',
       group   => 'root',
       mode    => '0644',
-      content => epp('homelab/victorialogs-update.timer.epp', {
-        'schedule' => $auto_update_schedule,
+      content => epp('homelab/generic.timer.epp', {
+        'description'          => 'Weekly VictoriaLogs auto-update timer',
+        'managed_by'           => 'homelab::victorialogs',
+        'schedule'             => $auto_update_schedule,
+        'randomized_delay_sec' => '15m',
+        'persistent'           => true,
       }),
       require => File['/etc/systemd/system/victorialogs-update.service'],
       notify  => [

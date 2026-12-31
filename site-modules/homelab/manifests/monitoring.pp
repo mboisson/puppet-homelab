@@ -199,8 +199,13 @@ class homelab::monitoring (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/heartbeat.timer.epp', {
-      'interval' => $heartbeat_interval,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => "Periodic external dead-man's-switch heartbeat timer",
+      'managed_by'           => 'homelab::monitoring',
+      'on_boot_sec'          => '1min',
+      'interval'             => $heartbeat_interval,
+      'randomized_delay_sec' => '15s',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/homelab-heartbeat.service'],
     notify  => [
@@ -261,8 +266,12 @@ class homelab::monitoring (
       owner   => 'root',
       group   => 'root',
       mode    => '0644',
-      content => epp('homelab/speedtest.timer.epp', {
-        'schedule' => $speedtest_schedule,
+      content => epp('homelab/generic.timer.epp', {
+        'description'          => 'Periodic ISP speed & latency test timer',
+        'managed_by'           => 'homelab::monitoring',
+        'schedule'             => $speedtest_schedule,
+        'randomized_delay_sec' => '10min',
+        'persistent'           => true,
       }),
       require => File['/etc/systemd/system/homelab-speedtest.service'],
       notify  => [
@@ -326,8 +335,12 @@ class homelab::monitoring (
       owner   => 'root',
       group   => 'root',
       mode    => '0644',
-      content => epp('homelab/docker-stats-exporter.timer.epp', {
-        'interval' => $docker_stats_interval,
+      content => epp('homelab/generic.timer.epp', {
+        'description'  => 'Periodic Docker container RAM & CPU metrics export',
+        'managed_by'   => 'homelab::monitoring',
+        'on_boot_sec'  => '1min',
+        'interval'     => $docker_stats_interval,
+        'accuracy_sec' => '10s',
       }),
       require => File['/etc/systemd/system/homelab-docker-stats.service'],
       notify  => [
@@ -395,8 +408,12 @@ class homelab::monitoring (
       owner   => 'root',
       group   => 'root',
       mode    => '0644',
-      content => epp('homelab/smart-stats-exporter.timer.epp', {
-        'interval' => $smart_stats_interval,
+      content => epp('homelab/generic.timer.epp', {
+        'description'  => 'Periodic NVMe & SATA SMART health metrics export',
+        'managed_by'   => 'homelab::monitoring',
+        'on_boot_sec'  => '2min',
+        'interval'     => $smart_stats_interval,
+        'accuracy_sec' => '1min',
       }),
       require => File['/etc/systemd/system/homelab-smart-stats.service'],
       notify  => [

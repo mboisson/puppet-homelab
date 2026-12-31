@@ -32,6 +32,9 @@ lookup_options:
   homelab::backup::targets:
     merge:
       strategy: deep
+  homelab::jobs::jobs:
+    merge:
+      strategy: deep
   homelab::hubitat_hubs:
     merge:
       strategy: deep

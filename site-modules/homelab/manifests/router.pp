@@ -167,8 +167,12 @@ class homelab::router (
       owner   => 'root',
       group   => 'root',
       mode    => '0644',
-      content => epp('homelab/router-stats.timer.epp', {
-        'interval' => $stats_interval,
+      content => epp('homelab/generic.timer.epp', {
+        'description'  => 'Periodic ASUS router telemetry & DHCP lease sync',
+        'managed_by'   => 'homelab::router',
+        'on_boot_sec'  => '1min',
+        'interval'     => $stats_interval,
+        'accuracy_sec' => '10s',
       }),
       require => File['/etc/systemd/system/homelab-router-stats.service'],
       notify  => [

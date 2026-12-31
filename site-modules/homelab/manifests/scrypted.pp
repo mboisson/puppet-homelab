@@ -121,9 +121,12 @@ class homelab::scrypted (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/docker-compose-update.timer.epp', {
-      'service_label' => 'Scrypted',
-      'schedule'      => $auto_update_schedule,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Weekly Scrypted container update timer',
+      'managed_by'           => 'homelab::scrypted',
+      'schedule'             => $auto_update_schedule,
+      'randomized_delay_sec' => '10m',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/scrypted-update.service'],
     notify  => [

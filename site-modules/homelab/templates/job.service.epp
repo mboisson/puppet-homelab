@@ -1,0 +1,54 @@
+<%- |
+  String[1]           $description,
+  String[1]           $exec_start,
+  String[1]           $managed_by            = 'homelab::jobs',
+  String[1]           $user                  = 'root',
+  Optional[String[1]] $working_dir           = undef,
+  Optional[String[1]] $env_file              = undef,
+  Integer[1]          $timeout_sec           = 600,
+  Optional[Integer]   $nice                  = undef,
+  Optional[String[1]] $io_scheduling_class   = undef,
+  Boolean             $protect_home          = false,
+  Boolean             $protect_system_strict = false,
+  Array[String[1]]    $read_write_paths      = [],
+  Array[String[1]]    $after_units           = ['network-online.target'],
+  Array[String[1]]    $wants_units           = ['network-online.target'],
+| -%>
+# Managed by Puppet (<%= $managed_by %>)
+[Unit]
+Description=<%= $description %>
+<% if $after_units.length > 0 { -%>
+After=<%= $after_units.join(' ') %>
+<% } -%>
+<% if $wants_units.length > 0 { -%>
+Wants=<%= $wants_units.join(' ') %>
+<% } -%>
+
+[Service]
+Type=oneshot
+User=<%= $user %>
+<% if $working_dir != undef { -%>
+WorkingDirectory=<%= $working_dir %>
+<% } -%>
+<% if $env_file != undef { -%>
+EnvironmentFile=<%= $env_file %>
+<% } -%>
+ExecStart=<%= $exec_start %>
+TimeoutStartSec=<%= $timeout_sec %>
+<% if $nice != undef { -%>
+Nice=<%= $nice %>
+<% } -%>
+<% if $io_scheduling_class != undef { -%>
+IOSchedulingClass=<%= $io_scheduling_class %>
+<% } -%>
+NoNewPrivileges=true
+PrivateTmp=true
+<% if $protect_system_strict { -%>
+ProtectSystem=strict
+<% } -%>
+<% if $protect_home { -%>
+ProtectHome=true
+<% } -%>
+<% if $read_write_paths.length > 0 { -%>
+ReadWritePaths=<%= $read_write_paths.join(' ') %>
+<% } -%>

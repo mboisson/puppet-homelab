@@ -1,0 +1,13 @@
+---
+# Declarative periodic jobs (local scripts, git repos, or existing checkouts).
+# Empty by default. Each job maps to a systemd service/timer and is exposed
+# via `homelab jobs [name]` and checked automatically by `homelab test`.
+#
+# Supported source types:
+#   - local:         { type: 'local', path: '/abs/path/to/script.sh' }
+#   - git:           { type: 'git', repo_url: 'git@github.com:...', entrypoint: 'run.py', branch: 'main', auto_pull: true }
+#   - existing_repo: { type: 'existing_repo', repo_dir: '/opt/puppet-homelab-config', entrypoint: 'scripts/check.sh', auto_pull: false }
+#
+# Specify exactly one of `schedule` (systemd OnCalendar) or `interval` (OnUnitActiveSec).
+homelab::jobs::enabled: true
+homelab::jobs::jobs: {}

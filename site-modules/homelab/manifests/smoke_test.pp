@@ -82,7 +82,11 @@ class homelab::smoke_test (
   $t_sp_upd     = ($homelab::lan_speedtest::enabled and $homelab::lan_speedtest::auto_update) ? { true => ['lan-speedtest-update.timer'], default => [] }
   $t_nc_upd     = ($homelab::nextcloud::enabled and $homelab::nextcloud::auto_update) ? { true => ['nextcloud-update.timer'], default => [] }
   $t_auto_upd   = $t_vm_upd + $t_vl_upd + $t_ha_upd + $t_sc_upd + $t_hb_upd + $t_wl_upd + $t_sp_upd + $t_nc_upd
-  $expected_timers = ['fstrim.timer'] + $t_autodeploy + $t_hub_sync + $t_hub_export + $t_hub_diag + $t_alerts + $t_dns_report + $t_heartbeat + $t_speedtest + $t_docker_st + $t_smart_st + $t_router_st + $t_lan_watch + $t_nextcloud + $t_certbot + $t_backup + $t_auto_upd
+  $t_jobs       = $homelab::jobs::active_jobs.map |$jname, $jcfg| {
+    $u = $jcfg['unit_name'] ? { String[1] => $jcfg['unit_name'], default => "homelab-job-${jname}" }
+    "${u}.timer"
+  }
+  $expected_timers = ['fstrim.timer'] + $t_autodeploy + $t_hub_sync + $t_hub_export + $t_hub_diag + $t_alerts + $t_dns_report + $t_heartbeat + $t_speedtest + $t_docker_st + $t_smart_st + $t_router_st + $t_lan_watch + $t_nextcloud + $t_certbot + $t_backup + $t_auto_upd + $t_jobs
 
   # Expected Docker containers (running vs. explicitly stopped when disabled)
   $ha_containers        = $homelab::homeassistant::instances.map |$_, $cfg| { $cfg['container_name'] }

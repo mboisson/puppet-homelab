@@ -294,8 +294,12 @@ class homelab::backup (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/backup.timer.epp', {
-      'schedule' => $run_schedule,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Daily encrypted Restic homelab backup timer',
+      'managed_by'           => 'homelab::backup',
+      'schedule'             => $run_schedule,
+      'randomized_delay_sec' => '10min',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/homelab-backup.service'],
     notify  => [
@@ -331,8 +335,12 @@ class homelab::backup (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/backup-check.timer.epp', {
-      'schedule' => $check_schedule,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Weekly Restic repository integrity check timer',
+      'managed_by'           => 'homelab::backup',
+      'schedule'             => $check_schedule,
+      'randomized_delay_sec' => '15min',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/homelab-backup-check.service'],
     notify  => [
@@ -368,8 +376,12 @@ class homelab::backup (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/backup-verify.timer.epp', {
-      'schedule' => $verify_schedule,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Monthly Restic restore-drill verification timer',
+      'managed_by'           => 'homelab::backup',
+      'schedule'             => $verify_schedule,
+      'randomized_delay_sec' => '15min',
+      'persistent'           => true,
     }),
     require => File['/etc/systemd/system/homelab-backup-verify.service'],
     notify  => [

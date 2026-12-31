@@ -9,6 +9,7 @@ Complete per-service reference covering every Puppet class in `puppet-homelab`, 
 | **Core Homelab Profile, Base OS & Smoke Test** | Always enabled | [`data/homelab.yaml`](../../data/homelab.yaml) | [`homelab.md`](homelab.md) |
 | **OS Hardening, Firewall & Automatic Security Updates** | `true` | [`data/services/hardening.yaml`](../../data/services/hardening.yaml) | [`hardening.md`](hardening.md) |
 | **GitOps Auto-Deploy** | `false` (opt-in) | [`data/services/autodeploy.yaml`](../../data/services/autodeploy.yaml) | [`autodeploy.md`](autodeploy.md) |
+| **Periodic Jobs (`homelab::jobs` / `homelab::job`)** | `true` (`jobs: {}` empty) | [`data/services/jobs.yaml`](../../data/services/jobs.yaml) | [`jobs.md`](jobs.md) |
 | **Docker Engine** | Always enabled | [`data/services/docker.yaml`](../../data/services/docker.yaml) | [`docker.md`](docker.md) |
 | **Shared Notifications (SMTP & Pushover)** | Always enabled (channels activate when credentials are set) | [`data/services/notifications.yaml`](../../data/services/notifications.yaml) | [`notifications.md`](notifications.md) |
 

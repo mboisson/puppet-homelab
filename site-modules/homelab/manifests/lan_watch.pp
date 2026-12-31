@@ -85,8 +85,13 @@ class homelab::lan_watch (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => epp('homelab/lan-watch.timer.epp', {
-      'interval' => $interval,
+    content => epp('homelab/generic.timer.epp', {
+      'description'          => 'Periodic LAN new-device ARP scan timer',
+      'managed_by'           => 'homelab::lan_watch',
+      'on_boot_sec'          => '2min',
+      'interval'             => $interval,
+      'randomized_delay_sec' => '15s',
+      'persistent'           => false,
     }),
     require => File['/etc/systemd/system/homelab-lan-watch.service'],
     notify  => [

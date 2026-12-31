@@ -146,8 +146,13 @@ class homelab::hubitat2prom (
         owner   => 'root',
         group   => 'root',
         mode    => '0644',
-        content => epp('homelab/hubitat2prom-sync.timer.epp', {
-          'interval' => $config_sync_interval,
+        content => epp('homelab/generic.timer.epp', {
+          'description'          => 'Periodically check GitHub for hubitat2prometheus updates',
+          'managed_by'           => 'homelab::hubitat2prom',
+          'on_boot_sec'          => '2min',
+          'interval'             => $config_sync_interval,
+          'randomized_delay_sec' => '15s',
+          'persistent'           => true,
         }),
         require => File['/etc/systemd/system/hubitat2prom-sync.service'],
         notify  => [
