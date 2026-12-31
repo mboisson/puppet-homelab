@@ -1498,8 +1498,8 @@
                 "uid": "homelab-victorialogs"
               },
               "editorMode": "code",
-              "expr": "source:=\"hubitat\" level:~\"warn|error\" | stats by (app_name) count() as hits | sort by (hits desc) | limit 12",
-              "legendFormat": "{{app_name}}",
+              "expr": "source:=\"hubitat\" hub:~\"${hub:pipe}\" level:~\"warn|error\" | stats by (hub, app_name) count() as hits | sort by (hits desc) | limit 12",
+              "legendFormat": "{{hub}} · {{app_name}}",
               "queryType": "stats",
               "refId": "A"
             }
@@ -1562,13 +1562,13 @@
                 "uid": "homelab-victorialogs"
               },
               "editorMode": "code",
-              "expr": "source:=\"hubitat\" | stats by (level) count() as count",
-              "legendFormat": "{{level}}",
+              "expr": "source:=\"hubitat\" hub:~\"${hub:pipe}\" | stats by (hub, level) count() as count",
+              "legendFormat": "{{hub}} · {{level}}",
               "queryType": "statsRange",
               "refId": "A"
             }
           ],
-          "title": "Hubitat — Volume par niveau",
+          "title": "Hubitat — Volume par hub & niveau",
           "type": "timeseries"
         },
         {
@@ -1601,13 +1601,13 @@
                 "uid": "homelab-victorialogs"
               },
               "editorMode": "code",
-              "expr": "source:=\"hubitat\" level:~\"${hubitat_level:raw}\" $search",
+              "expr": "source:=\"hubitat\" hub:~\"${hub:pipe}\" level:~\"${hubitat_level:raw}\" $search",
               "maxLines": 500,
               "queryType": "instant",
               "refId": "A"
             }
           ],
-          "title": "Journaux Hubitat (Apps & Appareils)",
+          "title": "Journaux Hubitat ($hub)",
           "type": "logs"
         }
       ],
@@ -2043,6 +2043,40 @@
         "query": "Warn & Error : warn|error, Error only : error, All : .*",
         "skipUrlSync": false,
         "type": "custom"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "victoriametrics-logs-datasource",
+          "uid": "homelab-victorialogs"
+        },
+        "definition": "field=hub source:=\"hubitat\"",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Hubitat Hub",
+        "multi": true,
+        "name": "hub",
+        "options": [],
+        "query": {
+          "field": "hub",
+          "query": "source:=\"hubitat\"",
+          "refId": "VictoriaLogsVariableQueryEditor-VariableQuery",
+          "type": "fieldValue"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
       },
       {
         "allValue": ".*",
