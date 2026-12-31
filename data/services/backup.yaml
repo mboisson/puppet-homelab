@@ -8,6 +8,7 @@ homelab::backup::verify_schedule: '*-*-01 05:00:00'
 homelab::backup::check_read_subset: '5%'
 homelab::backup::max_age_hours: 36
 homelab::backup::staging_dir: '/var/lib/homelab-backup/staging'
+homelab::backup::create_extra_paths: true
 homelab::backup::password: ~
 homelab::backup::heartbeat_url: ~
 homelab::backup::targets: {}

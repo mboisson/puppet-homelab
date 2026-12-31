@@ -4,6 +4,8 @@
   String[1]             $status_file,
   String[1]             $heartbeat_env,
   String[1]             $hubitat_script,
+  String[1]             $extra_paths_config,
+  String[1]             $resolve_paths_script,
   Boolean               $router_enabled,
   String[1]             $router_backup_script,
   Integer[1, 65535]     $vm_port,
@@ -46,6 +48,8 @@ STAGING_DIR="<%= $staging_dir %>"
 STATUS_FILE="<%= $status_file %>"
 HEARTBEAT_ENV="<%= $heartbeat_env %>"
 HUBITAT_SCRIPT="<%= $hubitat_script %>"
+EXTRA_PATHS_CONFIG="<%= $extra_paths_config %>"
+RESOLVE_PATHS_SCRIPT="<%= $resolve_paths_script %>"
 <% if $router_enabled { -%>
 ROUTER_BACKUP_SCRIPT="<%= $router_backup_script %>"
 <% } -%>
@@ -544,6 +548,15 @@ for target in "${TARGETS[@]}"; do
       exit "${cat_rc}"
     fi
 
+    # Build per-target path list including any configured extra folders and
+    # resolved symlink targets (so Restic preserves both symlinks and targets).
+    TARGET_BACKUP_PATHS=("${BACKUP_PATHS[@]}")
+    if [[ -x "${RESOLVE_PATHS_SCRIPT}" && -r "${EXTRA_PATHS_CONFIG}" ]]; then
+      while IFS= read -r -d '' extra_p; do
+        TARGET_BACKUP_PATHS+=("${extra_p}")
+      done < <("${RESOLVE_PATHS_SCRIPT}" "${EXTRA_PATHS_CONFIG}" "${target}")
+    fi
+
     restic_cmd backup \
       --tag homelab \
 <% $ha_instances.each |$name, $cfg| { -%>
@@ -564,7 +577,7 @@ for target in "${TARGETS[@]}"; do
       --exclude '<%= $nextcloud_data_dir %>/data/appdata_*/preview' \
 <% } -%>
       --exclude '__pycache__' \
-      "${BACKUP_PATHS[@]}"
+      "${TARGET_BACKUP_PATHS[@]}"
 
     restic_cmd forget \
       --tag homelab \

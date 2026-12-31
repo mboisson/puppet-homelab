@@ -1061,6 +1061,71 @@ class TestRemainingScripts(unittest.TestCase):
             self.assertEqual(len(emailed), 1)
             self.assertIn("/dev/nvme0", emailed[0][0])
 
+    def test_backup_resolve_paths_symlinks_cycles_and_broken(self):
+        import io
+        import os
+
+        mod = load_epp_module("backup-resolve-paths.py.epp")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(os.path.realpath(tmp))
+            backup_dir = root / "homelab-backups" / "cloudflare_r2"
+            backup_dir.mkdir(parents=True)
+            (backup_dir / "regular.txt").write_text("ok", encoding="utf-8")
+
+            # External file target (absolute symlink)
+            ext_file = root / "ext-file.txt"
+            ext_file.write_text("secret", encoding="utf-8")
+            (backup_dir / "link-file").symlink_to(ext_file)
+
+            # External dir target (relative symlink) with nested symlink to a third dir
+            ext_dir = root / "ext-dir"
+            ext_dir.mkdir()
+            (ext_dir / "data.bin").write_text("data", encoding="utf-8")
+            nested_target = root / "nested-target"
+            nested_target.mkdir()
+            (nested_target / "deep.txt").write_text("deep", encoding="utf-8")
+            (ext_dir / "nested-link").symlink_to(nested_target)
+            # Symlink pointing back into backup_dir (cycle!)
+            (ext_dir / "cycle-back").symlink_to(backup_dir)
+            (backup_dir / "link-dir").symlink_to(os.path.relpath(ext_dir, backup_dir))
+
+            # Redundant symlink to an item already inside ext_dir
+            (backup_dir / "redundant-file").symlink_to(ext_dir / "data.bin")
+
+            # Broken/dangling symlink inside backup_dir
+            (backup_dir / "broken-link").symlink_to(root / "does-not-exist")
+
+            # Missing configured path
+            missing_dir = root / "missing-dir"
+
+            # Root path that is itself a symlink
+            root_link_target = root / "real-extra"
+            root_link_target.mkdir()
+            (root_link_target / "x.txt").write_text("x", encoding="utf-8")
+            root_link = root / "linked-extra"
+            root_link.symlink_to(root_link_target)
+
+            err_buf = io.StringIO()
+            resolved = mod.resolve_extra_paths(
+                [str(backup_dir), str(missing_dir), str(root_link)],
+                stderr=err_buf,
+            )
+            self.assertIn(str(backup_dir), resolved)
+            self.assertIn(str(root_link), resolved)
+            self.assertIn(str(ext_file), resolved)
+            self.assertIn(str(ext_dir), resolved)
+            self.assertIn(str(nested_target), resolved)
+            self.assertIn(str(root_link_target), resolved)
+            # Redundant child file inside ext_dir should be subsumed by ext_dir
+            self.assertNotIn(str(ext_dir / "data.bin"), resolved)
+            # Broken symlink target & missing root path must not be emitted
+            self.assertNotIn(str(root / "does-not-exist"), resolved)
+            self.assertNotIn(str(missing_dir), resolved)
+            # Warnings logged for broken symlink and missing directory
+            warnings = err_buf.getvalue()
+            self.assertIn("Broken symlink skipped", warnings)
+            self.assertIn("does not exist", warnings)
+
     def test_grafana_provision_alerting_check_and_apply(self):
         mod = load_epp_module("grafana-provision-alerting.py.epp")
         with tempfile.TemporaryDirectory() as tmp:

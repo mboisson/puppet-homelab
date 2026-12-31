@@ -225,6 +225,7 @@ json_targets = %w[
   /etc/homelab/update-alerts.json
   /var/www/homelab-portal/config.json
   /etc/homelab/backup/hubitat-hubs.json
+  /etc/homelab/backup/extra-paths.json
   /etc/grafana/homelab-users.json
   /etc/grafana/homelab-gitsync.json
   /etc/grafana/homelab-alerting.json

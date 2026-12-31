@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Resolve per-target extra backup paths and symlink targets for Restic.
+
+Managed by Puppet (homelab::backup).
+
+Restic does not dereference symlinks during backup; it archives symlink
+entries verbatim. To ensure restoration recovers both the symlinks and the
+data they point to while keeping the original filesystem structure, this
+helper walks each configured folder with symlink tracking and cycle
+detection, then emits:
+  1. Each existing configured path (so Restic archives its structure & symlinks)
+  2. Each existing resolved symlink target discovered inside it (so Restic
+     archives the actual target files/directories at their real paths)
+
+Paths are emitted NUL-delimited on stdout (for safe shell consumption even
+when filenames contain spaces). Warnings go to stderr.
+"""
+
+import json
+import os
+import pathlib
+import sys
+
+
+def _is_covered_by(path, covered_roots):
+    """Return True if path equals or lies strictly inside any root in covered_roots."""
+    for root in covered_roots:
+        if path == root:
+            return True
+        prefix = root if root.endswith(os.sep) else root + os.sep
+        if path.startswith(prefix):
+            return True
+    return False
+
+
+def resolve_extra_paths(configured_paths, stderr=None):
+    """Return deduplicated list of paths to pass to `restic backup`.
+
+    Follows symlinks (including chained, relative, and nested symlinks)
+    with cycle detection, skips missing/broken targets with a warning, and
+    omits redundant target paths already covered by another included directory.
+    """
+    if stderr is None:
+        stderr = sys.stderr
+
+    ordered = []
+    seen = set()
+
+    def add_path(p):
+        if p and p not in seen:
+            seen.add(p)
+            ordered.append(p)
+
+    scanned_real_dirs = set()
+    discovered_targets = []
+    existing_real_roots = []
+
+    def scan_dir(dir_path):
+        real_dir = os.path.realpath(dir_path)
+        if real_dir in scanned_real_dirs:
+            return
+        scanned_real_dirs.add(real_dir)
+
+        try:
+            with os.scandir(real_dir) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError as exc:
+            print(f"WARNING: Cannot read directory '{dir_path}': {exc}", file=stderr)
+            return
+
+        for entry in entries:
+            try:
+                is_link = entry.is_symlink()
+            except OSError as exc:
+                print(f"WARNING: Cannot stat '{entry.path}': {exc}", file=stderr)
+                continue
+
+            if is_link:
+                target_real = os.path.realpath(entry.path)
+                if not os.path.exists(target_real):
+                    print(
+                        f"WARNING: Broken symlink skipped: '{entry.path}' -> '{target_real}'",
+                        file=stderr,
+                    )
+                    continue
+                discovered_targets.append(target_real)
+                if os.path.isdir(target_real):
+                    scan_dir(target_real)
+            else:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        scan_dir(entry.path)
+                except OSError as exc:
+                    print(f"WARNING: Cannot stat '{entry.path}': {exc}", file=stderr)
+
+    for raw in configured_paths or []:
+        p = str(raw).rstrip(os.sep) or os.sep
+        if not p:
+            continue
+        if not os.path.lexists(p):
+            print(f"WARNING: Extra backup path does not exist (skipping): '{p}'", file=stderr)
+            continue
+
+        if os.path.islink(p):
+            target_real = os.path.realpath(p)
+            if not os.path.exists(target_real):
+                print(
+                    f"WARNING: Extra backup path is a broken symlink (skipping): '{p}' -> '{target_real}'",
+                    file=stderr,
+                )
+                continue
+            # Keep the symlink path itself so restore recreates it, plus its target.
+            add_path(p)
+            discovered_targets.append(target_real)
+            if os.path.isdir(target_real):
+                scan_dir(target_real)
+        else:
+            add_path(p)
+            real_p = os.path.realpath(p)
+            if os.path.isdir(real_p):
+                existing_real_roots.append(real_p)
+                scan_dir(real_p)
+
+    # Process shortest target paths first so parent directories subsume children.
+    covered_real_dirs = list(existing_real_roots)
+    for target in sorted(set(discovered_targets), key=len):
+        if _is_covered_by(target, covered_real_dirs):
+            continue
+        add_path(target)
+        if os.path.isdir(target):
+            covered_real_dirs.append(target)
+
+    return ordered
+
+
+def main():
+    if len(sys.argv) != 3:
+        print(f"Usage: {sys.argv[0]} <extra-paths.json> <target>", file=sys.stderr)
+        return 2
+
+    cfg_path = pathlib.Path(sys.argv[1])
+    target = sys.argv[2]
+    if not cfg_path.exists():
+        return 0
+
+    data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    paths = data.get(target) or []
+    for p in resolve_extra_paths(paths):
+        sys.stdout.buffer.write(p.encode("utf-8", "surrogateescape") + b"\0")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

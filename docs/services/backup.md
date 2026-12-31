@@ -11,7 +11,8 @@ Performs zero-downtime nightly encrypted backups using **Restic** to any number 
 
 ## Main Configuration Options
 
-- **`homelab::backup::targets`:** Map of backup destinations (`enabled`, `repository`, `keep_daily/weekly/monthly/yearly`, `env`, `sftp_key_content`, `sftp_known_hosts`).
+- **`homelab::backup::targets`:** Map of backup destinations (`enabled`, `repository`, `keep_daily/weekly/monthly/yearly`, `env`, `sftp_key_content`, `sftp_known_hosts`, `extra_paths`, `create_extra_paths`).
+- **`homelab::backup::create_extra_paths`:** Automatically create missing per-target `extra_paths` directories (defaults to `true`; each target defaults to `/home/<admin_user>/homelab-backups/<target>`). Symlinks inside these folders are followed so Restic backs up both the symlink entries and their resolved targets while preserving filesystem structure on restore.
 - **`homelab::backup::password`:** Shared Restic encryption passphrase (encrypted in `secrets.eyaml`).
 - **`homelab::backup::run_schedule` / `check_schedule` / `verify_schedule`:** Systemd schedules for nightly backups, weekly integrity checks, and monthly restore drills.
 - **`homelab::backup::heartbeat_url`:** Optional external dead-man's-switch URL pinged on backup start/success/failure.
@@ -42,9 +43,10 @@ homelab::backup::targets:
 | `homelab::backup::check_read_subset` | `String[1]` | `'5%'` | Data subset verified during `restic check --read-data-subset`. |
 | `homelab::backup::max_age_hours` | `Integer[1]` | `36` | Hours before a stale backup triggers `HomelabBackupStale` / `HomelabBackupIssue`. |
 | `homelab::backup::staging_dir` | `String[1]` | `'/var/lib/homelab-backup/staging'` | Temporary local staging directory for snapshots. |
+| `homelab::backup::create_extra_paths` | `Boolean` | `true` | Automatically create missing per-target `extra_paths` directories (overridable per target via `targets.<name>.create_extra_paths`). |
 | `homelab::backup::password` | `Optional[String[1]]` | `undef` | Restic repository encryption passphrase (encrypted in `secrets.eyaml`). |
 | `homelab::backup::heartbeat_url` | `Optional[String[1]]` | `undef` | External backup dead-man's-switch URL (encrypted in `secrets.eyaml`). |
-| `homelab::backup::targets` | `Hash[String[1], Hash]` | `{}` | Hash of backup destination definitions (S3/R2, SFTP, REST, local path). |
+| `homelab::backup::targets` | `Hash[String[1], Hash]` | `{}` | Hash of backup destination definitions (S3/R2, SFTP, REST, local path). Optional per-target `extra_paths` defaults to `['/home/<first_admin_user>/homelab-backups/<target>']` (set `[]` to disable); symlinks inside are followed with both the symlink and target backed up to preserve structure on restore. |
 
 ## Related Documentation
 

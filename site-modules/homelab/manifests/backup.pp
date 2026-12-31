@@ -16,21 +16,42 @@ class homelab::backup (
   String[1] $check_read_subset      = '5%',
   Integer[1] $max_age_hours         = 36,
   String[1] $staging_dir            = '/var/lib/homelab-backup/staging',
+  Boolean $create_extra_paths       = true,
   Optional[String[1]] $password     = undef,
   Optional[String[1]] $heartbeat_url = undef,
   Hash[String[1], Hash] $targets    = {},
 ) {
-  $config_dir     = '/etc/homelab/backup'
-  $state_dir      = '/var/lib/homelab-backup'
-  $status_file    = "${state_dir}/status.json"
-  $heartbeat_env  = "${config_dir}/heartbeat.env"
-  $hubs_config    = "${config_dir}/hubitat-hubs.json"
-  $hubitat_script = '/usr/local/sbin/homelab-backup-hubitat'
-  $backup_script  = '/usr/local/sbin/homelab-backup'
+  $config_dir           = '/etc/homelab/backup'
+  $state_dir            = '/var/lib/homelab-backup'
+  $status_file          = "${state_dir}/status.json"
+  $heartbeat_env        = "${config_dir}/heartbeat.env"
+  $hubs_config          = "${config_dir}/hubitat-hubs.json"
+  $extra_paths_config   = "${config_dir}/extra-paths.json"
+  $hubitat_script       = '/usr/local/sbin/homelab-backup-hubitat'
+  $resolve_paths_script = '/usr/local/sbin/homelab-backup-resolve-paths'
+  $backup_script        = '/usr/local/sbin/homelab-backup'
   homelab::systemd_reload { 'backup': }
 
   $enabled_targets = $targets.filter |$_, $cfg| {
     $cfg['enabled'] == true
+  }
+  $admin_user_names = keys($homelab::admin_users)
+  $default_admin_user = $admin_user_names.length > 0 ? {
+    true    => $admin_user_names[0],
+    default => undef,
+  }
+  $target_extra_paths_map = $enabled_targets.reduce({}) |$memo, $pair| {
+    $tname = $pair[0]
+    $tcfg  = $pair[1]
+    $default_paths = $default_admin_user ? {
+      String[1] => ["/home/${default_admin_user}/homelab-backups/${tname}"],
+      default   => [],
+    }
+    $raw_paths = $tcfg['extra_paths'] ? {
+      undef   => $default_paths,
+      default => $tcfg['extra_paths'],
+    }
+    $memo + { $tname => $raw_paths }
   }
   $enabled_hubitat_hubs = $homelab::hubitat_hubs.filter |$_, $cfg| {
     ($cfg['enabled'] != false) and ($cfg['backup_enabled'] != false) and ($cfg['url'] =~ String[1])
@@ -117,6 +138,45 @@ class homelab::backup (
     }
   }
 
+  # Optionally auto-create configured per-target extra backup folders.
+  if $enabled {
+    $enabled_targets.each |$name, $cfg| {
+      $should_create = $cfg['create_extra_paths'] ? {
+        undef   => $create_extra_paths,
+        default => $cfg['create_extra_paths'],
+      }
+      if $should_create {
+        $tpaths = $target_extra_paths_map[$name]
+        $tpaths.each |$p| {
+          $matched_users = $admin_user_names.filter |$u| {
+            $p == "/home/${u}" or $p =~ "^/home/${u}/"
+          }
+          $escaped_p = regsubst($p, "'", "'\"'\"'", 'G')
+          if $matched_users.length > 0 {
+            $owner_user = $matched_users[0]
+            $home_base  = "/home/${owner_user}/homelab-backups"
+            $chown_cmd  = ($p =~ "^/home/${owner_user}/homelab-backups/") ? {
+              true    => " && chown '${owner_user}:${owner_user}' '${home_base}' '${escaped_p}'",
+              default => " && chown '${owner_user}:${owner_user}' '${escaped_p}'",
+            }
+            exec { "backup_create_extra_path_${name}_${p}":
+              command  => "/bin/mkdir -p '${escaped_p}'${chown_cmd}",
+              creates  => $p,
+              provider => 'shell',
+              require  => User[$owner_user],
+            }
+          } else {
+            exec { "backup_create_extra_path_${name}_${p}":
+              command  => "/bin/mkdir -p '${escaped_p}'",
+              creates  => $p,
+              provider => 'shell',
+            }
+          }
+        }
+      }
+    }
+  }
+
   if ($heartbeat_url != undef) and ($heartbeat_url !~ /REPLACE_/) {
     file { $heartbeat_env:
       ensure    => file,
@@ -155,17 +215,37 @@ class homelab::backup (
     require => File[$hubs_config],
   }
 
+  file { $extra_paths_config:
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0600',
+    content => template('homelab/backup-extra-paths.json.erb'),
+    require => File[$config_dir],
+  }
+
+  file { $resolve_paths_script:
+    ensure  => file,
+    owner   => 'root',
+    group   => 'root',
+    mode    => '0750',
+    content => epp('homelab/backup-resolve-paths.py.epp'),
+    require => File[$extra_paths_config],
+  }
+
   file { $backup_script:
     ensure  => file,
     owner   => 'root',
     group   => 'root',
     mode    => '0750',
     content => epp('homelab/backup-run.sh.epp', {
-      'config_dir'         => $config_dir,
-      'staging_dir'        => $staging_dir,
-      'status_file'        => $status_file,
+      'config_dir'           => $config_dir,
+      'staging_dir'          => $staging_dir,
+      'status_file'          => $status_file,
       'heartbeat_env'        => $heartbeat_env,
       'hubitat_script'       => $hubitat_script,
+      'extra_paths_config'   => $extra_paths_config,
+      'resolve_paths_script' => $resolve_paths_script,
       'router_enabled'       => $homelab::router::enabled and $homelab::router::enable_backup,
       'router_backup_script' => $homelab::router::backup_bin,
       'vm_port'              => $homelab::victoriametrics::port,
@@ -193,6 +273,7 @@ class homelab::backup (
       File[$config_dir],
       File[$staging_dir],
       File[$hubitat_script],
+      File[$resolve_paths_script],
     ],
   }
 
