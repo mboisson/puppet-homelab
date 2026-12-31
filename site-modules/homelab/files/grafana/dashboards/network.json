@@ -1038,7 +1038,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "increase(homelab_router_net_receive_bytes_total{role=\"wan\", interface=~\"${interface:regex}\"}[$__range])",
+          "expr": "increase(homelab_router_net_receive_bytes_total{role=\"wan\", interface=~\"$interface\"}[$__range])",
           "instant": true,
           "legendFormat": "WAN Download ({{interface}})",
           "refId": "A"
@@ -1049,7 +1049,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "increase(homelab_router_net_transmit_bytes_total{role=\"wan\", interface=~\"${interface:regex}\"}[$__range])",
+          "expr": "increase(homelab_router_net_transmit_bytes_total{role=\"wan\", interface=~\"$interface\"}[$__range])",
           "instant": true,
           "legendFormat": "WAN Upload ({{interface}})",
           "refId": "B"
@@ -1060,7 +1060,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "increase(homelab_router_net_receive_bytes_total{role=\"vpn\", interface=~\"${interface:regex}\"}[$__range])",
+          "expr": "increase(homelab_router_net_receive_bytes_total{role=\"vpn\", interface=~\"$interface\"}[$__range])",
           "instant": true,
           "legendFormat": "VPN Download ({{interface}})",
           "refId": "C"
@@ -1071,7 +1071,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "increase(homelab_router_net_transmit_bytes_total{role=\"vpn\", interface=~\"${interface:regex}\"}[$__range])",
+          "expr": "increase(homelab_router_net_transmit_bytes_total{role=\"vpn\", interface=~\"$interface\"}[$__range])",
           "instant": true,
           "legendFormat": "VPN Upload ({{interface}})",
           "refId": "D"
@@ -1146,7 +1146,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "rate(homelab_router_net_receive_bytes_total{role=\"vpn\", interface=~\"${interface:regex}\"}[5m]) * 8",
+          "expr": "rate(homelab_router_net_receive_bytes_total{role=\"vpn\", interface=~\"$interface\"}[5m]) * 8",
           "legendFormat": "VPN Rx ({{interface}})",
           "range": true,
           "refId": "A"
@@ -1157,7 +1157,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "rate(homelab_router_net_transmit_bytes_total{role=\"vpn\", interface=~\"${interface:regex}\"}[5m]) * 8",
+          "expr": "rate(homelab_router_net_transmit_bytes_total{role=\"vpn\", interface=~\"$interface\"}[5m]) * 8",
           "legendFormat": "VPN Tx ({{interface}})",
           "range": true,
           "refId": "B"
@@ -1483,7 +1483,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "round(sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason=~\"${reason:regex}\"}[$__range])))",
+          "expr": "round(sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"$client\", reason=~\"$reason\"}[$__range])))",
           "instant": true,
           "legendFormat": "Requêtes DNS (période)",
           "refId": "A"
@@ -1551,7 +1551,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "100 * sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason!=\"allowed\", reason!=\"rewrite\"}[$__range])) / clamp_min(sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\"}[$__range])), 1)",
+          "expr": "100 * sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"$client\", reason!=\"allowed\", reason!=\"rewrite\"}[$__range])) / clamp_min(sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"$client\"}[$__range])), 1)",
           "instant": true,
           "legendFormat": "Taux de blocage (%)",
           "refId": "A"
@@ -1619,7 +1619,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "100 * sum(increase(homelab_adguard_queries_by_client_cached_total{client=~\"${client:regex}\"}[$__range])) / clamp_min(sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\"}[$__range])), 1)",
+          "expr": "100 * sum(increase(homelab_adguard_queries_by_client_cached_total{client=~\"$client\"}[$__range])) / clamp_min(sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"$client\"}[$__range])), 1)",
           "instant": true,
           "legendFormat": "Taux de cache (%)",
           "refId": "A"
@@ -1900,7 +1900,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason=~\"${reason:regex}\"}[$__rate_interval])) * 60",
+          "expr": "sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"$client\", reason=~\"$reason\"}[$__rate_interval])) * 60",
           "legendFormat": "Total (filtre)",
           "refId": "A"
         },
@@ -1909,7 +1909,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason!=\"allowed\", reason!=\"rewrite\"}[$__rate_interval])) * 60",
+          "expr": "sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"$client\", reason!=\"allowed\", reason!=\"rewrite\"}[$__rate_interval])) * 60",
           "legendFormat": "Bloquées",
           "refId": "B"
         },
@@ -1918,7 +1918,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "sum(rate(homelab_adguard_queries_by_client_cached_total{client=~\"${client:regex}\"}[$__rate_interval])) * 60",
+          "expr": "sum(rate(homelab_adguard_queries_by_client_cached_total{client=~\"$client\"}[$__rate_interval])) * 60",
           "legendFormat": "Cache",
           "refId": "C"
         }
@@ -2020,7 +2020,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "100 * sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason!=\"allowed\", reason!=\"rewrite\"}[$__rate_interval])) / clamp_min(sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\"}[$__rate_interval])), 0.0001)",
+          "expr": "100 * sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"$client\", reason!=\"allowed\", reason!=\"rewrite\"}[$__rate_interval])) / clamp_min(sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"$client\"}[$__rate_interval])), 0.0001)",
           "legendFormat": "Blocage (%)",
           "refId": "A"
         },
@@ -2029,7 +2029,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "100 * sum(rate(homelab_adguard_queries_by_client_cached_total{client=~\"${client:regex}\"}[$__rate_interval])) / clamp_min(sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\"}[$__rate_interval])), 0.0001)",
+          "expr": "100 * sum(rate(homelab_adguard_queries_by_client_cached_total{client=~\"$client\"}[$__rate_interval])) / clamp_min(sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"$client\"}[$__rate_interval])), 0.0001)",
           "legendFormat": "Cache (%)",
           "refId": "B"
         }
@@ -2170,13 +2170,13 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "sort_desc(topk(15, homelab_adguard_top_clients_24h{client=~\"${client:regex}\"}))",
+          "expr": "sort_desc(topk(15, sum by (client) (increase(homelab_adguard_queries_by_client_reason_total{client=~\"$client\", reason=~\"$reason\"}[$__range]))))",
           "instant": true,
           "legendFormat": "{{client}}",
           "refId": "A"
         }
       ],
-      "title": "Top clients DNS (24 h)",
+      "title": "Top clients DNS (période)",
       "type": "bargauge",
       "links": [
         {
@@ -2247,13 +2247,13 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "sort_desc(topk(12, homelab_adguard_top_blocked_clients_24h{client=~\"${client:regex}\"}))",
+          "expr": "sort_desc(topk(12, sum by (client) (increase(homelab_adguard_queries_by_client_reason_total{client=~\"$client\", reason!=\"allowed\", reason!=\"rewrite\"}[$__range]))))",
           "instant": true,
           "legendFormat": "{{client}}",
           "refId": "A"
         }
       ],
-      "title": "Top clients bloqués (24 h)",
+      "title": "Top clients bloqués (période)",
       "type": "bargauge"
     },
     {
@@ -2363,7 +2363,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "sum by (reason) (increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason=~\"${reason:regex}\"}[$__range]))",
+          "expr": "sum by (reason) (increase(homelab_adguard_queries_by_client_reason_total{client=~\"$client\", reason=~\"$reason\"}[$__range]))",
           "instant": true,
           "legendFormat": "{{reason}}",
           "refId": "A"
@@ -2815,7 +2815,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "rate(homelab_router_net_receive_drop_total{interface=~\"${interface:regex}\"}[5m])",
+          "expr": "rate(homelab_router_net_receive_drop_total{interface=~\"$interface\"}[5m])",
           "legendFormat": "Rx drop {{interface}} ({{role}})",
           "range": true,
           "refId": "A"
@@ -2826,7 +2826,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "rate(homelab_router_net_transmit_drop_total{interface=~\"${interface:regex}\"}[5m])",
+          "expr": "rate(homelab_router_net_transmit_drop_total{interface=~\"$interface\"}[5m])",
           "legendFormat": "Tx drop {{interface}} ({{role}})",
           "range": true,
           "refId": "B"
