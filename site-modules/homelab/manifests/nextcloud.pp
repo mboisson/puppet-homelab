@@ -40,7 +40,7 @@ class homelab::nextcloud (
   Boolean $enable_smtp                   = true,
   Boolean $enable_totp_app               = true,
   Boolean $backup_data                   = true,
-  Boolean $auto_update                   = false,
+  Boolean $auto_update                   = true,
   String[1] $auto_update_schedule        = 'Sun *-*-* 04:45:00',
 ) {
   $compose_dir    = "${homelab::base_dir}/nextcloud"

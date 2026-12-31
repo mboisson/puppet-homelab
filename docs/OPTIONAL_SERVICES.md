@@ -173,7 +173,7 @@ homelab::wallos::enabled: true   # Set false to stop, remove container & image, 
 ### Monitoring, Updates, Backups & Restore
 
 * **Monitoring:** VictoriaMetrics blackbox-probes `http://127.0.0.1:8282` every 30s (shown in Grafana's **Homelab Overview** dashboard, live status dot on `http://home.home.arpa`, and covered by `HomelabHttpServiceDown`).
-* **Update notifications:** Daily `homelab-update-check` checks Docker Hub image digests while `auto_update: false` and alerts via `HomelabAppUpdatesAvailable`.
+* **Update notifications:** Weekly auto-updates are enabled by default (`homelab::lan_speedtest::auto_update: true`, `Sun 04:30`); if set to `false`, daily `homelab-update-check` checks Docker Hub digests and alerts via `HomelabAppUpdatesAvailable`.
 * **Backups:** Zero-downtime online `sqlite3 .backup` of `/var/lib/wallos/db/wallos.db` plus custom uploaded logos (`/var/lib/wallos/logos`) in nightly encrypted Restic → R2 backups — and automatically verified monthly via `PRAGMA quick_check` in `homelab-backup --verify-restore`.
 * **Restore:** After extracting a Restic snapshot to `/tmp/homelab-restore`:
   ```bash
@@ -209,7 +209,7 @@ homelab::lan_speedtest::enabled: true   # Set false to stop, remove container & 
 
 * Runs `openspeedtest/latest` with `security_opt: [no-new-privileges:true]`, `mem_limit: 128m`, and loopback-only binding behind Caddy.
 * VictoriaMetrics blackbox-probes `http://127.0.0.1:3001` every 30s (shown in Grafana's **Homelab Overview** dashboard, live status dot on `http://home.home.arpa`, and covered by `HomelabHttpServiceDown`).
-* Daily `homelab-update-check` checks Docker Hub image digests while `auto_update: false` and alerts via `HomelabAppUpdatesAvailable`.
+* Weekly auto-updates are enabled by default (`homelab::lan_speedtest::auto_update: true`, `Sun 04:30`); if set to `false`, daily `homelab-update-check` checks Docker Hub digests and alerts via `HomelabAppUpdatesAvailable`.
 
 ---
 
@@ -233,7 +233,7 @@ homelab::nextcloud::backup_data: true    # Include /var/lib/nextcloud/data user 
 ### Monitoring, Updates, Backups & Restore
 
 * **Monitoring:** VictoriaMetrics blackbox-probes `http://127.0.0.1:8080/status.php` every 30s (shown on `http://home.home.arpa` and covered by `HomelabHttpServiceDown`).
-* **Updates:** Image tag is pinned to a single major version (`nextcloud:35-apache`) with `auto_update: false` because Nextcloud forbids skipping major releases. Daily `homelab-update-check` alerts when a `35.0.x` patch ships; step major versions one release at a time in `data/homelab.yaml` / `data/services/*.yaml`.
+* **Updates:** Image tags are pinned to single major versions (`nextcloud:35-apache`, `postgres:16-alpine`, `redis:7-alpine`) with weekly `auto_update: true` (`Sun 04:45`) so security/point releases (`35.0.x`) apply automatically without ever skipping major versions. Step major versions one release at a time in `data/homelab.yaml` / `data/services/*.yaml` (or set `auto_update: false` to receive `HomelabAppUpdatesAvailable` reminders instead).
 * **CLI helpers:** `homelab nextcloud-occ status`, `homelab nextcloud-occ user:list`, `homelab logs nextcloud`.
 * **Backups:** Nightly at `02:30`, `homelab-backup` briefly enables maintenance mode (with an `EXIT` trap guaranteeing `maintenance:mode --off`), runs `pg_dump` into staging, copies `config.php`, and backs up `/var/lib/nextcloud/data` (excluding `nextcloud.log*`, `updater-*`, and `appdata_*/preview`) into the encrypted Restic snapshot. Monthly `homelab-backup --verify-restore` verifies the restored PostgreSQL dump completeness.
 * **Restore:** After extracting a Restic snapshot to `/tmp/homelab-restore`:

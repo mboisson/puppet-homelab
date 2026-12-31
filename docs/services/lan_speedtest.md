@@ -32,7 +32,7 @@ homelab::lan_speedtest::enabled: true
 | `homelab::lan_speedtest::port` | `Integer[1, 65535]` | `3001` | Localhost HTTP port proxied by Caddy. |
 | `homelab::lan_speedtest::local_host` | `String[1]` | `'speed'` | Caddy LAN subdomain (default `speed`). |
 | `homelab::lan_speedtest::memory_limit` | `String[1]` | `'128m'` | Docker memory limit. |
-| `homelab::lan_speedtest::auto_update` | `Boolean` | `false` | Enable weekly automatic container updates. |
+| `homelab::lan_speedtest::auto_update` | `Boolean` | `true` | Enable weekly automatic container updates (stateless image; safe to update automatically). |
 | `homelab::lan_speedtest::auto_update_schedule` | `String[1]` | `'Sun *-*-* 04:30:00'` | Systemd `OnCalendar` schedule for auto-updates. |
 
 ## Related Documentation

@@ -11,7 +11,7 @@ class homelab::victoriametrics (
   String[1] $data_dir                = '/var/lib/victoriametrics',
   String[1] $scrape_interval         = '30s',
   Boolean $influx_skip_single_field  = false,
-  Boolean $auto_update               = false,
+  Boolean $auto_update               = true,
   String[1] $auto_update_schedule    = 'Sun *-*-* 03:00:00',
   Array[Hash] $extra_scrape_configs  = [],
   Array[String[1]] $allowed_cidrs    = [],

@@ -32,7 +32,10 @@ class homelab::update_alerts (
   $check_script        = '/usr/local/sbin/homelab-update-check'
   $smartd_alert_script = '/usr/local/sbin/homelab-smartd-alert'
   homelab::systemd_reload { 'update_alerts': }
-  $ha_containers       = $homelab::homeassistant::instances.map |$_, $cfg| { $cfg['container_name'] }
+  $ha_containers       = $homelab::homeassistant::auto_update ? {
+    true    => [],
+    default => $homelab::homeassistant::instances.map |$_, $cfg| { $cfg['container_name'] },
+  }
   $scrypted_update_chk = ($homelab::scrypted::enabled and !$homelab::scrypted::auto_update) ? {
     true    => [{
       'label'        => 'Scrypted',
@@ -94,7 +97,8 @@ class homelab::update_alerts (
   $hubitat_export_max_age_hrs = $homelab::hubitat_export::max_age_hours
   $adguard_enabled            = $homelab::dns::enabled
   $adguard_binary             = '/usr/local/bin/AdGuardHome'
-  $vl_enabled                 = $homelab::victorialogs::enabled
+  $vm_enabled                 = !$homelab::victoriametrics::auto_update
+  $vl_enabled                 = ($homelab::victorialogs::enabled and !$homelab::victorialogs::auto_update)
   $vl_binary                  = '/usr/local/bin/victoria-logs-prod'
   $bluetooth_enabled          = $homelab::enable_bluetooth
   $bluetooth_disable_autosusp = $homelab::bluetooth::disable_autosuspend

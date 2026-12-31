@@ -56,7 +56,7 @@ homelab::nextcloud::backup_data: true
 | `homelab::nextcloud::enable_smtp` | `Boolean` | `true` | Configure Nextcloud SMTP from `homelab::notifications`. |
 | `homelab::nextcloud::enable_totp_app` | `Boolean` | `true` | Install and enable Nextcloud's `twofactor_totp` app. |
 | `homelab::nextcloud::backup_data` | `Boolean` | `true` | Include user files in nightly Restic backups (DB and config are always backed up). |
-| `homelab::nextcloud::auto_update` | `Boolean` | `false` | Enable weekly automatic container updates. |
+| `homelab::nextcloud::auto_update` | `Boolean` | `true` | Enable weekly automatic container updates within the pinned major tags (`nextcloud:35-apache`, `postgres:16-alpine`, `redis:7-alpine` — pulls minor/security patches without skipping major versions). |
 | `homelab::nextcloud::auto_update_schedule` | `String[1]` | `'Sun *-*-* 04:45:00'` | Systemd `OnCalendar` schedule for auto-updates. |
 
 ## Related Documentation

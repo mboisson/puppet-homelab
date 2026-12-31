@@ -37,7 +37,7 @@ homelab::victorialogs::enable_hubitat_logs: true
 | `homelab::victorialogs::local_host` | `String[1]` | `'logs'` | Caddy subdomain under `homelab::local_domain` (default `logs`). |
 | `homelab::victorialogs::retention_period` | `String[1]` | `'90d'` | Log retention period (e.g., `30d`, `90d`). |
 | `homelab::victorialogs::data_dir` | `String[1]` | `'/var/lib/victorialogs'` | On-disk log storage directory. |
-| `homelab::victorialogs::auto_update` | `Boolean` | `false` | Enable automatic weekly binary updates. |
+| `homelab::victorialogs::auto_update` | `Boolean` | `true` | Enable automatic weekly `v1.x` binary updates (SHA-256 verified, retains previous binary for rollback; set `false` to enforce pinned `version`). |
 | `homelab::victorialogs::auto_update_schedule` | `String[1]` | `'Sun *-*-* 03:15:00'` | Systemd `OnCalendar` schedule for auto-updates. |
 | `homelab::victorialogs::enable_journald_upload` | `Boolean` | `true` | Stream host systemd journald into VictoriaLogs via `systemd-journal-upload`. |
 | `homelab::victorialogs::enable_docker_logs` | `Boolean` | `true` | Run `homelab-docker-logs` to ship all Docker container logs. |

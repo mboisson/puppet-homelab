@@ -60,12 +60,20 @@ Managed by [`homelab::hardening`](../site-modules/homelab/manifests/hardening.pp
 * Removes unused kernel packages and dependencies automatically.
 * **No automatic reboot by default** (`homelab::hardening::unattended_auto_reboot: false`). Flip it to `true` in `data/homelab.yaml` / `data/services/*.yaml` to reboot automatically at `unattended_auto_reboot_time` (`04:00`).
 
-### Opt-In Application Auto-Updates (Off by Default)
+### Application Auto-Updates (Safe Defaults vs. Opt-In)
 
-Both Home Assistant and VictoriaMetrics keep their update timers **stopped and disabled** by default, alerting you by email instead:
+Low-risk, rollback-safe, or major-version-pinned services have weekly Sunday auto-update timers **enabled by default** (and are automatically omitted from daily manual update reminders while enabled):
 
-* **Home Assistant:** Flip `homelab::homeassistant::auto_update: true` in `data/homelab.yaml` / `data/services/*.yaml` to enable `homeassistant-update.timer` (default `Sun *-*-* 03:30:00`, pulls images, recreates containers, prunes images older than 7 days).
-* **VictoriaMetrics:** Flip `homelab::victoriametrics::auto_update: true` in `data/homelab.yaml` / `data/services/*.yaml` to enable `victoriametrics-update.timer` (default `Sun *-*-* 03:00:00`, downloads latest `v1.x` release with SHA-256 verification and keeps the previous binary for rollback).
+* **VictoriaMetrics (`homelab::victoriametrics::auto_update: true`):** `victoriametrics-update.timer` (`Sun *-*-* 03:00:00`) downloads the latest `v1.x` release with SHA-256 verification and keeps the previous binary for rollback. Set `false` to stay pinned to `version`.
+* **VictoriaLogs (`homelab::victorialogs::auto_update: true`):** `victorialogs-update.timer` (`Sun *-*-* 03:15:00`) updates `v1.x` binaries with SHA-256 verification and previous-binary rollback (when `homelab::victorialogs::enabled: true`).
+* **OpenSpeedTest (`homelab::lan_speedtest::auto_update: true`):** `lan-speedtest-update.timer` (`Sun *-*-* 04:30:00`) updates the stateless speedtest container (when enabled).
+* **Nextcloud (`homelab::nextcloud::auto_update: true`):** `nextcloud-update.timer` (`Sun *-*-* 04:45:00`) pulls minor/security point releases within the pinned major tags (`nextcloud:35-apache`, `postgres:16-alpine`, `redis:7-alpine`) without ever skipping major versions (when enabled).
+
+Services with higher breaking-change or availability risk keep auto-updates **off by default** and alert you via `homelab-update-check` instead:
+
+* **Home Assistant (`homelab::homeassistant::auto_update: false`):** Flip to `true` to enable `homeassistant-update.timer` (`Sun *-*-* 03:30:00`).
+* **Scrypted, Homebox & Wallos (`auto_update: false`):** Unpinned `:latest` containers stay manual by default; flip `homelab::<service>::auto_update: true` to opt in.
+* **AdGuard Home (`homelab::dns::version`):** Pinned manually so a DNS update never interrupts LAN internet unattended.
 
 ---
 

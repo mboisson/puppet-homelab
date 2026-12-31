@@ -14,7 +14,7 @@ Single-node, low-RAM bare-metal time-series database replacing both Prometheus a
 ## Main Configuration Options
 
 - **`homelab::victoriametrics::retention_period`:** Metric retention period (e.g., `1y`, `10y`, `100y`).
-- **`homelab::victoriametrics::version` / `auto_update`:** Pinned release binary with SHA-256 verification and optional weekly auto-updates.
+- **`homelab::victoriametrics::version` / `auto_update`:** SHA-256-verified official `v1.x` binary with automatic weekly updates enabled by default (keeps the previous binary for rollback; set `auto_update: false` to stay pinned to `version`).
 - **`homelab::victoriametrics::extra_scrape_configs`:** Append custom Prometheus scrape jobs without modifying Puppet templates.
 
 ### Example Site Override
@@ -39,7 +39,7 @@ homelab::victoriametrics::extra_scrape_configs:
 | `homelab::victoriametrics::data_dir` | `String[1]` | `'/var/lib/victoriametrics'` | Storage directory for VictoriaMetrics data. |
 | `homelab::victoriametrics::scrape_interval` | `String[1]` | `'30s'` | Global default Prometheus scrape interval. |
 | `homelab::victoriametrics::influx_skip_single_field` | `Boolean` | `false` | Pass `-influxSkipSingleField` for InfluxDB line-protocol compatibility. |
-| `homelab::victoriametrics::auto_update` | `Boolean` | `false` | Enable automatic weekly updates to the latest release. |
+| `homelab::victoriametrics::auto_update` | `Boolean` | `true` | Enable automatic weekly updates to the latest `v1.x` release (SHA-256 verified, retains previous binary for rollback; set `false` to enforce pinned `version`). |
 | `homelab::victoriametrics::auto_update_schedule` | `String[1]` | `'Sun *-*-* 03:00:00'` | Systemd `OnCalendar` schedule for auto-updates. |
 | `homelab::victoriametrics::extra_scrape_configs` | `Array[Hash]` | `[]` | Additional custom scrape job hashes (`job_name`, `scrape_interval`, `metrics_path`, `targets`). |
 | `homelab::victoriametrics::allowed_cidrs` | `Array[String[1]]` | `[]` | Extra CIDRs allowed to reach `port` directly via UFW. |

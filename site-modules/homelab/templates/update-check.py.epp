@@ -1515,7 +1515,11 @@ def main():
 
     ha_msgs = check_homeassistant(cfg.get("ha_containers") or [])
     opt_docker_msgs = check_optional_docker_containers(cfg.get("optional_docker_containers") or [])
-    vm_msg = check_victoriametrics(cfg.get("vm_binary", "/usr/local/bin/victoria-metrics-prod"))
+    vm_msg = (
+        check_victoriametrics(cfg.get("vm_binary", "/usr/local/bin/victoria-metrics-prod"))
+        if cfg.get("vm_enabled", True)
+        else None
+    )
     vl_msg = (
         check_victorialogs(cfg.get("vl_binary", "/usr/local/bin/victoria-logs-prod"))
         if cfg.get("vl_enabled")

@@ -25,5 +25,5 @@ homelab::nextcloud::chunk_upload_mb: 50
 homelab::nextcloud::enable_smtp: true
 homelab::nextcloud::enable_totp_app: true
 homelab::nextcloud::backup_data: true
-homelab::nextcloud::auto_update: false
+homelab::nextcloud::auto_update: true
 homelab::nextcloud::auto_update_schedule: 'Sun *-*-* 04:45:00'

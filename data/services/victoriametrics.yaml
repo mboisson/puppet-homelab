@@ -1,7 +1,7 @@
 ---
 # VictoriaMetrics (bare-metal static binary + systemd; Prometheus & InfluxDB API).
 homelab::victoriametrics::version: 'v1.159.0'
-homelab::victoriametrics::auto_update: false
+homelab::victoriametrics::auto_update: true
 homelab::victoriametrics::auto_update_schedule: 'Sun *-*-* 03:00:00'
 homelab::victoriametrics::bind_addr: '127.0.0.1'
 homelab::victoriametrics::port: 8428

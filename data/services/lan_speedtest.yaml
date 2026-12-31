@@ -5,5 +5,5 @@ homelab::lan_speedtest::container_name: 'openspeedtest'
 homelab::lan_speedtest::port: 3001
 homelab::lan_speedtest::local_host: 'speed'
 homelab::lan_speedtest::memory_limit: '128m'
-homelab::lan_speedtest::auto_update: false
+homelab::lan_speedtest::auto_update: true
 homelab::lan_speedtest::auto_update_schedule: 'Sun *-*-* 04:30:00'

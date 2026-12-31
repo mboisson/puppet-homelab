@@ -17,7 +17,7 @@ class homelab::lan_speedtest (
   Integer[1, 65535] $port           = 3001,
   String[1] $local_host             = 'speed',
   String[1] $memory_limit           = '128m',
-  Boolean $auto_update              = false,
+  Boolean $auto_update              = true,
   String[1] $auto_update_schedule   = 'Sun *-*-* 04:30:00',
 ) {
   $compose_dir  = "${homelab::base_dir}/lan-speedtest"

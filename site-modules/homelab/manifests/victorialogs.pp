@@ -18,7 +18,7 @@ class homelab::victorialogs (
   String[1] $local_host                        = 'logs',
   String[1] $retention_period                  = '90d',
   String[1] $data_dir                          = '/var/lib/victorialogs',
-  Boolean $auto_update                         = false,
+  Boolean $auto_update                         = true,
   String[1] $auto_update_schedule              = 'Sun *-*-* 03:15:00',
   Boolean $enable_journald_upload              = true,
   Boolean $enable_docker_logs                  = true,

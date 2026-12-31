@@ -31,7 +31,7 @@ Managed by [`homelab::healthkit`](../site-modules/homelab/manifests/healthkit.pp
 Managed by [`homelab::victoriametrics`](../site-modules/homelab/manifests/victoriametrics.pp) as a hardened bare-metal systemd service (`victoriametrics`) on `:8428` with `100y` retention:
 
 * Replaces both Prometheus (scraping `127.0.0.1:5000` and `127.0.0.1:5001` via `/etc/victoriametrics/scrape.yml`) and InfluxDB (ingesting HealthKit data via the InfluxDB line-protocol endpoint).
-* Pinned via `homelab::victoriametrics::version` in [`data/homelab.yaml` / `data/services/*.yaml`](../data/homelab.yaml) (unless you opt in to `auto_update: true`; see [Security & Updates](SECURITY.md)).
+* Bootstrapped from `homelab::victoriametrics::version` and automatically updated weekly across `v1.x` releases (`auto_update: true` by default; set `auto_update: false` to stay pinned — see [Security & Updates](SECURITY.md)).
 * `/usr/local/sbin/victoriametrics-update` downloads the official GitHub release tarball, verifies its SHA-256 checksum, swaps the `/usr/local/bin/victoria-metrics-prod` symlink atomically, restarts the service, and retains the previous versioned binary in `/usr/local/bin/` for rollback.
 
 ---
