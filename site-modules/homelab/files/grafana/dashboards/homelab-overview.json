@@ -265,7 +265,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "max(node_hwmon_temp_celsius)",
+          "expr": "max(node_hwmon_temp_celsius > -100)",
           "refId": "A"
         }
       ],
@@ -622,7 +622,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "node_hwmon_temp_celsius",
+          "expr": "node_hwmon_temp_celsius > -100",
           "legendFormat": "{{chip}} / {{sensor}}",
           "refId": "A"
         }
