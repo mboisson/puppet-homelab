@@ -1410,6 +1410,26 @@ class TestAsusRouterIntegration(unittest.TestCase):
             self.assertIn('homelab_adguard_top_clients_24h{client="hubitat (192.0.2.33)"} 4', prom)
             self.assertIn('homelab_adguard_top_clients_24h{client="Work Laptop (192.0.2.50)"} 1', prom)
             self.assertIn('homelab_adguard_top_blocked_clients_24h{client="hubitat (192.0.2.33)"} 3', prom)
+            self.assertIn(
+                'homelab_adguard_queries_by_client_reason_total{client="hubitat (192.0.2.33)",reason="allowed"} 1',
+                prom,
+            )
+            self.assertIn(
+                'homelab_adguard_queries_by_client_reason_total{client="hubitat (192.0.2.33)",reason="blocklist"} 2',
+                prom,
+            )
+            self.assertIn(
+                'homelab_adguard_queries_by_client_reason_total{client="hubitat (192.0.2.33)",reason="blocked_service"} 1',
+                prom,
+            )
+            self.assertIn(
+                'homelab_adguard_queries_by_client_reason_total{client="Work Laptop (192.0.2.50)",reason="allowed"} 1',
+                prom,
+            )
+            self.assertIn(
+                'homelab_adguard_queries_by_client_cached_total{client="hubitat (192.0.2.33)"} 1',
+                prom,
+            )
 
 
 class TestBluetoothAndFirmwareAlerts(unittest.TestCase):

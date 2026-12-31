@@ -151,7 +151,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Total des requêtes DNS traitées par AdGuard Home sur la période.",
+      "description": "Total des requêtes DNS traitées par AdGuard Home sur la période (filtré par Client et Statut / Raison).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -207,7 +207,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "increase(homelab_adguard_queries_total[$__range])",
+          "expr": "sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason=~\"${reason:regex}\"}[$__range]))",
           "instant": true,
           "legendFormat": "Requêtes",
           "refId": "A"
@@ -221,7 +221,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Part des requêtes DNS bloquées par les listes de filtrage sur la période.",
+      "description": "Part des requêtes DNS bloquées par les listes de filtrage sur la période (filtré par Client).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -288,7 +288,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "100 * increase(homelab_adguard_blocked_total[$__range]) / clamp_min(increase(homelab_adguard_queries_total[$__range]), 1)",
+          "expr": "100 * sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason!=\"allowed\", reason!=\"rewrite\"}[$__range])) / clamp_min(sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\"}[$__range])), 1)",
           "instant": true,
           "legendFormat": "Bloquées",
           "refId": "A"
@@ -302,7 +302,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Part des requêtes DNS servies depuis le cache AdGuard Home.",
+      "description": "Part des requêtes DNS servies depuis le cache AdGuard Home (filtré par Client).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -354,7 +354,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "100 * increase(homelab_adguard_cached_total[$__range]) / clamp_min(increase(homelab_adguard_queries_total[$__range]), 1)",
+          "expr": "100 * sum(increase(homelab_adguard_queries_by_client_cached_total{client=~\"${client:regex}\"}[$__range])) / clamp_min(sum(increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\"}[$__range])), 1)",
           "instant": true,
           "legendFormat": "Cache",
           "refId": "A"
@@ -368,7 +368,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Temps moyen de résolution DNS mesuré par AdGuard Home sur la période.",
+      "description": "Temps moyen de résolution DNS mesuré par AdGuard Home sur la période (global).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -692,8 +692,8 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "rate(homelab_adguard_queries_total[5m]) * 60",
-          "legendFormat": "Total",
+          "expr": "sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason=~\"${reason:regex}\"}[5m])) * 60",
+          "legendFormat": "Total (filtre)",
           "refId": "A"
         },
         {
@@ -701,7 +701,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "rate(homelab_adguard_blocked_total[5m]) * 60",
+          "expr": "sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason!=\"allowed\", reason!=\"rewrite\"}[5m])) * 60",
           "legendFormat": "Bloquées",
           "refId": "B"
         },
@@ -710,7 +710,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "rate(homelab_adguard_cached_total[5m]) * 60",
+          "expr": "sum(rate(homelab_adguard_queries_by_client_cached_total{client=~\"${client:regex}\"}[5m])) * 60",
           "legendFormat": "Servies du cache",
           "refId": "C"
         }
@@ -802,7 +802,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "100 * rate(homelab_adguard_blocked_total[5m]) / clamp_min(rate(homelab_adguard_queries_total[5m]), 0.001)",
+          "expr": "100 * sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason!=\"allowed\", reason!=\"rewrite\"}[5m])) / clamp_min(sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\"}[5m])), 0.001)",
           "legendFormat": "Bloquées (%)",
           "refId": "A"
         },
@@ -811,7 +811,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "100 * rate(homelab_adguard_cached_total[5m]) / clamp_min(rate(homelab_adguard_queries_total[5m]), 0.001)",
+          "expr": "100 * sum(rate(homelab_adguard_queries_by_client_cached_total{client=~\"${client:regex}\"}[5m])) / clamp_min(sum(rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\"}[5m])), 0.001)",
           "legendFormat": "Cache (%)",
           "refId": "B"
         }
@@ -1014,7 +1014,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk(15, homelab_adguard_top_blocked_domains_24h)",
+          "expr": "sort_desc(topk(15, homelab_adguard_top_blocked_domains_24h))",
           "instant": true,
           "legendFormat": "{{domain}}",
           "refId": "A"
@@ -1076,7 +1076,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk(15, homelab_adguard_top_blocked_clients_24h)",
+          "expr": "sort_desc(topk(15, homelab_adguard_top_blocked_clients_24h{client=~\"${client:regex}\"}))",
           "instant": true,
           "legendFormat": "{{client}}",
           "refId": "A"
@@ -1138,7 +1138,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk(15, homelab_adguard_top_clients_24h)",
+          "expr": "sort_desc(topk(15, homelab_adguard_top_clients_24h{client=~\"${client:regex}\"}))",
           "instant": true,
           "legendFormat": "{{client}}",
           "refId": "A"
@@ -1248,7 +1248,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "sum by (reason) (increase(homelab_adguard_queries_by_reason_total[$__range]))",
+          "expr": "sum by (reason) (increase(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason=~\"${reason:regex}\"}[$__range]))",
           "instant": true,
           "legendFormat": "{{reason}}",
           "refId": "A"
@@ -1262,7 +1262,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Répartition des types d'enregistrements DNS demandés (A, AAAA, HTTPS, PTR, SOA, TXT, etc.).",
+      "description": "Répartition des types d'enregistrements DNS demandés (A, AAAA, HTTPS, PTR, SOA, TXT, etc. — global).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1376,7 +1376,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "sum by (reason) (rate(homelab_adguard_queries_by_reason_total[5m])) * 60",
+          "expr": "sum by (reason) (rate(homelab_adguard_queries_by_client_reason_total{client=~\"${client:regex}\", reason=~\"${reason:regex}\"}[5m])) * 60",
           "legendFormat": "{{reason}}",
           "refId": "A"
         }
@@ -1514,7 +1514,74 @@
     "infra"
   ],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "homelab-victoriametrics"
+        },
+        "definition": "label_values(homelab_adguard_queries_by_client_reason_total, client)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Client",
+        "multi": true,
+        "name": "client",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(homelab_adguard_queries_by_client_reason_total, client)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "homelab-victoriametrics"
+        },
+        "definition": "label_values(homelab_adguard_queries_by_reason_total, reason)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Statut / Raison",
+        "multi": true,
+        "name": "reason",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(homelab_adguard_queries_by_reason_total, reason)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      }
+    ]
   },
   "time": {
     "from": "now-24h",

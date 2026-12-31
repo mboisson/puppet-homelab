@@ -162,6 +162,8 @@ def default_state() -> dict:
         "last_query_ts": 0.0,
         "qtypes": {},
         "reasons": {},
+        "client_reasons": {},
+        "client_cached": {},
         "buckets": {},
     }
 
@@ -200,8 +202,11 @@ def _ingest_entry(state: dict, entry: dict, cutoff_24h: datetime) -> None:
         state["processing_seconds_sum"] += float(elapsed) / 1_000_000_000.0
         state["processing_seconds_count"] += 1
 
+    client_ip = (entry.get("IP") or "unknown").strip() or "unknown"
+
     if entry.get("Cached") is True:
         state["cached_total"] += 1
+        state["client_cached"][client_ip] = state["client_cached"].get(client_ip, 0) + 1
 
     qtype = classify_qtype(entry.get("QT"))
     state["qtypes"][qtype] = state["qtypes"].get(qtype, 0) + 1
@@ -213,6 +218,8 @@ def _ingest_entry(state: dict, entry: dict, cutoff_24h: datetime) -> None:
 
     reason = classify_reason(result)
     state["reasons"][reason] = state["reasons"].get(reason, 0) + 1
+    cr_key = f"{client_ip}\t{reason}"
+    state["client_reasons"][cr_key] = state["client_reasons"].get(cr_key, 0) + 1
 
     # Record into hourly 24h rolling bucket for top-N blocked domains & clients
     if ts is not None and ts >= cutoff_24h:
@@ -220,7 +227,6 @@ def _ingest_entry(state: dict, entry: dict, cutoff_24h: datetime) -> None:
         bucket = state["buckets"].setdefault(
             bkey, {"blocked_domains": {}, "clients": {}, "blocked_clients": {}}
         )
-        client_ip = (entry.get("IP") or "unknown").strip() or "unknown"
         bucket["clients"][client_ip] = bucket["clients"].get(client_ip, 0) + 1
         if is_filtered:
             domain = (entry.get("QH") or "").rstrip(".").lower()
@@ -370,6 +376,35 @@ def render_prometheus(state: dict, ok: bool, client_names: dict = None, top_n: i
                 f'homelab_adguard_queries_by_reason_total{{reason="{_escape_label(rsn)}"}} {int(cnt)}'
             )
 
+    def _fmt_client(ip: str) -> str:
+        name = client_names.get(ip)
+        return f"{name} ({ip})" if name else ip
+
+    client_reasons = state.get("client_reasons") or {}
+    if client_reasons:
+        lines.extend([
+            "# HELP homelab_adguard_queries_by_client_reason_total Cumulative DNS queries grouped by client and filtering outcome.",
+            "# TYPE homelab_adguard_queries_by_client_reason_total counter",
+        ])
+        for cr_key, cnt in sorted(client_reasons.items()):
+            ip, _, rsn = cr_key.partition("\t")
+            if not ip or not rsn:
+                continue
+            lines.append(
+                f'homelab_adguard_queries_by_client_reason_total{{client="{_escape_label(_fmt_client(ip))}",reason="{_escape_label(rsn)}"}} {int(cnt)}'
+            )
+
+    client_cached = state.get("client_cached") or {}
+    if client_cached:
+        lines.extend([
+            "# HELP homelab_adguard_queries_by_client_cached_total Cumulative DNS queries served from cache grouped by client.",
+            "# TYPE homelab_adguard_queries_by_client_cached_total counter",
+        ])
+        for ip, cnt in sorted(client_cached.items()):
+            lines.append(
+                f'homelab_adguard_queries_by_client_cached_total{{client="{_escape_label(_fmt_client(ip))}"}} {int(cnt)}'
+            )
+
     blocked_domains = Counter()
     clients = Counter()
     blocked_clients = Counter()
@@ -377,10 +412,6 @@ def render_prometheus(state: dict, ok: bool, client_names: dict = None, top_n: i
         blocked_domains.update(bucket.get("blocked_domains") or {})
         clients.update(bucket.get("clients") or {})
         blocked_clients.update(bucket.get("blocked_clients") or {})
-
-    def _fmt_client(ip: str) -> str:
-        name = client_names.get(ip)
-        return f"{name} ({ip})" if name else ip
 
     if blocked_domains:
         lines.extend([
