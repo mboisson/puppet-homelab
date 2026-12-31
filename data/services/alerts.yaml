@@ -16,7 +16,6 @@
 
 homelab::grafana::alert_groups:
   homelab-host:
-    folder: 'Homelab Alerts'
     interval: '1m'
     enabled: true
     rules:
@@ -176,7 +175,6 @@ homelab::grafana::alert_groups:
         description: 'Auto-deploy has failed for 10+ minutes (signature check, pre-merge validation, or puppet apply error). Inspect with: journalctl -u puppet-homelab-sync -n 80'
 
   homelab-network:
-    folder: 'Homelab Alerts'
     interval: '1m'
     enabled: true
     rules:
@@ -291,7 +289,6 @@ homelab::grafana::alert_groups:
         description: 'Fewer than ${threshold} mesh nodes reported online by the router for 5 minutes.'
 
   homelab-hubitat:
-    folder: 'Homelab Alerts'
     interval: '2m'
     enabled: true
     requires_feature: 'hubitat'
@@ -357,7 +354,6 @@ homelab::grafana::alert_groups:
         description: 'No Hubitat diagnostics run has completed within ${threshold} hours. Check systemctl status homelab-hubitat-diagnostics.timer.'
 
   homelab-isp:
-    folder: 'Homelab Alerts'
     interval: '5m'
     enabled: true
     requires_feature: 'speedtest'

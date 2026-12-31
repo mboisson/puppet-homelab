@@ -116,7 +116,7 @@
     groups << {
       'orgId'    => 1,
       'name'     => group_name.to_s,
-      'folder'   => (gcfg['folder'] || 'Homelab Alerts').to_s,
+      'folder'   => (gcfg['folder'] || @effective_alert_rules_folder || 'Infrastructure').to_s,
       'interval' => (gcfg['interval'] || '1m').to_s,
       'rules'    => rendered_rules,
     }

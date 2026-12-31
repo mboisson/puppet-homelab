@@ -11,7 +11,7 @@ External access from outside your home network is **disabled by default** (`home
 ### At Home (`homelab::remote_access: false`)
 * **`cloudflared` is stopped and disabled** (and `/etc/cloudflared/tunnel.env` is removed), and public `*.example.com` vhosts are omitted from Caddy—so nothing is reachable from outside your home network.
 * **Caddy stays up on LAN port `80`** (`homelab::caddy::local_access: true`) to serve your local split-DNS `*.home.arpa` URLs (`http://ha.home.arpa`, `http://grafana.home.arpa`, etc.; see [`DNS.md`](DNS.md)). *(Set `homelab::caddy::local_access: false` if you want Caddy stopped at home too.)*
-* Grafana omits `GF_SERVER_ROOT_URL` so both `http://grafana.home.arpa` and `http://<mini-pc-ip>:3000` work without redirecting to `grafana.example.com`.
+* Grafana omits `GF_SERVER_ROOT_URL` (also omitted when `git_sync_enabled: true` so Grafana Git Sync stays in outbound polling mode rather than attempting GitHub webhook registration behind Cloudflare Access), allowing both `http://grafana.home.arpa` and `http://<mini-pc-ip>:3000` to work without redirecting to `grafana.example.com`.
 * All local LAN services remain up normally: Home Assistant instances (e.g., `:8123`, `:9000`, ...), Grafana (`:3000`), VictoriaMetrics (`:8428`), AdGuard Home (`:53` & `:3080`), HealthKit (`:5353`), and all configured `hubitat2prom` scrapers (e.g., `:5000`, `:5001`, ...).
 
 ### When Traveling (`homelab::remote_access: true`)

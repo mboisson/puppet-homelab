@@ -27,6 +27,7 @@ class homelab::grafana (
   Boolean $enable_smtp                         = true,
   String[1] $smtp_from_name                    = 'Grafana',
   Boolean $provision_alert_rules               = true,
+  Optional[String[1]] $alert_rules_folder      = undef,
   Integer[50, 110] $alert_cpu_temp_celsius     = 85,
   Integer[50, 99] $alert_memory_percent        = 90,
   Integer[50, 99] $alert_disk_percent          = 85,
@@ -68,9 +69,13 @@ class homelab::grafana (
       ],
     }
 
-    # Only force the public root_url when remote_access is on; on LAN, omitting
-    # it lets Grafana work cleanly on both <ip>:3000 and http://grafana.home.arpa.
-    $effective_root_url = $homelab::remote_access ? {
+    # Only force the public root_url when remote_access is on and Git Sync is
+    # disabled. Grafana 12's Git Sync tries to register a GitHub webhook whenever
+    # root_url is a non-localhost URL (failing with permission denied if the PAT
+    # lacks Webhooks R/W or if Grafana sits behind Cloudflare Access, which marks
+    # the repo unhealthy and stops polling). Omitting root_url keeps Git Sync in
+    # reliable outbound polling mode while Caddy still serves all hostnames.
+    $effective_root_url = ($homelab::remote_access and !$git_sync_enabled) ? {
       true    => $root_url,
       default => undef,
     }
@@ -218,6 +223,11 @@ class homelab::grafana (
       'hubitat_diagnostics'   => lookup('homelab::hubitat_diagnostics::enabled', Boolean, 'first', false),
       'router'                => lookup('homelab::router::enabled', Boolean, 'first', false),
       'speedtest'             => $mon_enabled and lookup('homelab::monitoring::enable_speedtest', Boolean, 'first', false),
+    }
+
+    $effective_alert_rules_folder = $alert_rules_folder ? {
+      undef   => $builtin_dashboards_folder,
+      default => $alert_rules_folder,
     }
 
     if $provision_alert_rules {

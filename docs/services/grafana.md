@@ -35,7 +35,7 @@ homelab::grafana::alert_disk_percent: 85
 | `homelab::grafana::port` | `Integer[1, 65535]` | `3000` | Grafana HTTP port. |
 | `homelab::grafana::local_host` | `String[1]` | `'grafana'` | Caddy subdomain under `homelab::local_domain` (default `grafana`). |
 | `homelab::grafana::log_level` | `Enum['debug', 'info', 'warn', 'error']` | `'warn'` | Grafana server log verbosity (`debug`, `info`, `warn`, `error`). |
-| `homelab::grafana::root_url` | `String[1]` | `"https://grafana.${homelab::domain}"` | External root URL set when `homelab::remote_access` is `true`. |
+| `homelab::grafana::root_url` | `String[1]` | `"https://grafana.${homelab::domain}"` | External root URL set when `homelab::remote_access` is `true` and `git_sync_enabled` is `false` (omitted with Git Sync so Grafana uses outbound polling instead of attempting GitHub webhook registration). |
 | `homelab::grafana::admin_user` | `String[1]` | `'admin'` | Initial Grafana admin username. |
 | `homelab::grafana::admin_password` | `Optional[String[1]]` | `undef` | Initial Grafana admin password (encrypted in `secrets.eyaml`). |
 | `homelab::grafana::users` | `Hash[String[1], Hash]` | `{}` | Hash of additional Grafana users (`name`, `email`, `role`, `is_grafana_admin`, `password`). |
@@ -54,6 +54,7 @@ homelab::grafana::alert_disk_percent: 85
 | `homelab::grafana::enable_smtp` | `Boolean` | `true` | Configure Grafana SMTP using shared `homelab::notifications` credentials. |
 | `homelab::grafana::smtp_from_name` | `String[1]` | `'Grafana'` | Sender display name (`GF_SMTP_FROM_NAME`). |
 | `homelab::grafana::provision_alert_rules` | `Boolean` | `true` | Render declarative Grafana alert rules into `/etc/grafana/provisioning/alerting/homelab-rules.yml`. |
+| `homelab::grafana::alert_rules_folder` | `Optional[String[1]]` | `undef` | Target Grafana folder for provisioned alert rule groups (defaults to `builtin_dashboards_folder`, i.e. `'Infrastructure'`, so alert rules share the folder without creating an empty alert-only folder in Dashboards). |
 | `homelab::grafana::alert_cpu_temp_celsius` | `Integer[50, 110]` | `85` | Default threshold (C) for `HomelabHostTempHigh`. |
 | `homelab::grafana::alert_memory_percent` | `Integer[50, 99]` | `90` | Default threshold (%) for `HomelabMemoryUsageHigh`. |
 | `homelab::grafana::alert_disk_percent` | `Integer[50, 99]` | `85` | Default threshold (%) for `HomelabRootDiskHigh`. |
