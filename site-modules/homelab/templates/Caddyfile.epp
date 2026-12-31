@@ -63,6 +63,9 @@ http://<%= $hostname %>:<%= $http_port %> {
 <%     } else { -%>
 	import homelab_security_headers
 <%     } -%>
+<%     if $cfg['upgrade_insecure_requests'] { -%>
+	header Content-Security-Policy "upgrade-insecure-requests"
+<%     } -%>
 	log {
 		output stderr
 		format json
@@ -157,6 +160,9 @@ http://<%= $portal_public_host %>:<%= $http_port %> {
 	import homelab_embedded_ui_headers
 <%       } else { -%>
 	import homelab_security_headers
+<%       } -%>
+<%       if $local_tls_active and $cfg['upgrade_insecure_requests'] { -%>
+	header Content-Security-Policy "upgrade-insecure-requests"
 <%       } -%>
 	@not_lan not client_ip <%= $allow_ips %>
 	respond @not_lan 403
@@ -267,6 +273,9 @@ http://<%= $am_host %>.<%= $local_domain %>:<%= $http_port %> {
 	header Strict-Transport-Security "max-age=31536000"
 <%     } -%>
 	import homelab_security_headers
+<%     if $local_tls_active and $cfg['upgrade_insecure_requests'] { -%>
+	header Content-Security-Policy "upgrade-insecure-requests"
+<%     } -%>
 	@not_lan not client_ip <%= $allow_ips %>
 	respond @not_lan 403
 <%     if $cfg['extra_headers'] { -%>

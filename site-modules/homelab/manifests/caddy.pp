@@ -160,8 +160,9 @@ class homelab::caddy (
         }
         $memo + {
           "${lh}.${homelab::domain}" => {
-            'upstream'   => $cfg['url'],
-            'local_host' => $lh,
+            'upstream'                  => $cfg['url'],
+            'local_host'                => $lh,
+            'upgrade_insecure_requests' => true,
           },
         }
       }
@@ -177,7 +178,12 @@ class homelab::caddy (
           String[1] => $cfg['local_host'],
           default   => ($enabled_hubs.length == 1 ? { true => 'hubitat', default => "hubitat-${name}" }),
         }
-        $memo + { $lh => { 'upstream' => $cfg['url'] } }
+        $memo + {
+          $lh => {
+            'upstream'                  => $cfg['url'],
+            'upgrade_insecure_requests' => true,
+          },
+        }
       } else {
         $memo
       }
