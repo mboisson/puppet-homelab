@@ -11,7 +11,7 @@ Integrates any number of **Hubitat Elevation** hubs through a single shared `hom
 
 ## Main Configuration Options
 
-- **`homelab::hubitat_hubs`:** Single hub inventory (`url`, `local_host`, `remote_enabled`, `backup_enabled`, `export_enabled`, `export_branch`, `logs_enabled`, plus optional Hub Login Security `username`/`password` in `secrets.eyaml`).
+- **`homelab::hubitat_hubs`:** Single hub inventory (`url`, `local_host`, `remote_enabled`, `backup_enabled`, `export_enabled`, `export_branch`, `logs_enabled`, `stats_enabled`, plus optional Hub Login Security `username`/`password` in `secrets.eyaml`).
 - **`homelab::hubitat2prom::enabled` / `repo_url` / `config_repo_url` / `instances`:** Enable Prometheus metrics exporters (fully swappable repo URLs) for any number of hubs.
 - **`homelab::hubitat_export::enabled` / `repo_url` / `deploy_key_content`:** Enable daily secret-redacted Git backup of apps, drivers, rules, and devices per hub branch.
 - **`homelab::hubitat_diagnostics::enabled` / `repo_url` / `config_branch` / `ignored_checks`:** Run an external static & live behavioral diagnostics suite on a timer (default every 6h), publishing `homelab_hubitat_diag_*` metrics, Alertmanager failure alerts, and `homelab test` health checks.
@@ -49,7 +49,8 @@ homelab::hubitat_export::repo_url: 'git@github.com:youruser/hubitat-config.git'
 | `homelab::hubitat2prom::runtime_dir` | `String[1]` | `'/opt/hubitat2prom-runtime'` | Merged runtime directory served by Gunicorn. |
 | `homelab::hubitat2prom::bind_addr` | `String[1]` | `'127.0.0.1'` | HTTP bind address (`127.0.0.1` recommended for local VictoriaMetrics scraping). |
 | `homelab::hubitat2prom::workers` | `Integer[1, 16]` | `2` | Gunicorn worker count per hub instance. |
-| `homelab::hubitat2prom::instances` | `Hash[String[1], Hash]` | `{}` | Hash of hub scraper instances (`port`, `job_name`, `instance_label`, `scrape_interval`, `uri`, `token`, `metrics`, `allowed_cidrs`). |
+| `homelab::hubitat2prom::runtime_stats_ttl` | `Integer[60, 3600]` | `300` | Cache TTL (seconds) for per-app/per-device `/logs/json` and OS memory stats fetched by `hubitat2prom` when `stats_enabled: true` is set on a hub in `homelab::hubitat_hubs` (or `runtime_stats_enabled: true` on an instance). |
+| `homelab::hubitat2prom::instances` | `Hash[String[1], Hash]` | `{}` | Hash of hub scraper instances (`port`, `job_name`, `instance_label`, `scrape_interval`, `uri`, `token`, `metrics`, `allowed_cidrs`, plus optional `runtime_stats_enabled`, `runtime_stats_ttl`, `hub_url`, `username`, `password`). |
 | `homelab::hubitat2prom::ssh_known_hosts` | `Array[String[1]]` | `[...]` | Pinned SSH host keys for Git pulls. |
 | `homelab::hubitat_export::enabled` | `Boolean` | `false` | Enable nightly Hubitat -> Git config/code export. |
 | `homelab::hubitat_export::run_schedule` | `String[1]` | `'*-*-* 03:00:00'` | Systemd `OnCalendar` schedule for daily export. |

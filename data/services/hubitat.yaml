@@ -3,9 +3,11 @@
 # Git config exporter. Override repo_url / config_repo_url to use any fork.
 
 # Shared Hubitat hub inventory reused by nightly Restic backups, daily Git
-# config export, VictoriaLogs live log shipper, and Caddy reverse proxy.
-# Per-hub optional flags (all default true): backup_enabled, export_enabled,
-# logs_enabled, proxy_enabled, remote_enabled, plus local_host & export_branch.
+# config export, VictoriaLogs live log shipper, hubitat2prom runtime stats,
+# and Caddy reverse proxy.
+# Per-hub optional flags (all default true except stats_enabled opt-in):
+# backup_enabled, export_enabled, logs_enabled, stats_enabled, proxy_enabled,
+# remote_enabled, plus local_host & export_branch.
 # Put Hub Login Security username/password under homelab::hubitat_hubs in secrets.eyaml.
 homelab::hubitat_hubs: {}
 
@@ -23,6 +25,7 @@ homelab::hubitat2prom::config_sync_interval: '5min'
 homelab::hubitat2prom::runtime_dir: '/opt/hubitat2prom-runtime'
 homelab::hubitat2prom::bind_addr: '127.0.0.1'
 homelab::hubitat2prom::workers: 2
+homelab::hubitat2prom::runtime_stats_ttl: 300
 homelab::hubitat2prom::instances: {}
 
 # Hubitat -> Git config/code exporter

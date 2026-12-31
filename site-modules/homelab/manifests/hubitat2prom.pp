@@ -16,6 +16,7 @@ class homelab::hubitat2prom (
   String[1] $runtime_dir                         = '/opt/hubitat2prom-runtime',
   String[1] $bind_addr                           = '127.0.0.1',
   Integer[1, 16] $workers                        = 2,
+  Integer[60, 3600] $runtime_stats_ttl           = 300,
   Hash[String[1], Hash] $instances               = {},
   Array[String[1]] $ssh_known_hosts              = [
     'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl',
@@ -195,7 +196,21 @@ class homelab::hubitat2prom (
     }
 
     $instances.each |$name, $cfg| {
-      $env_file = "${env_dir}/${name}.env"
+      $env_file   = "${env_dir}/${name}.env"
+      $shared_hub = $homelab::hubitat_hubs[$name] ? {
+        Hash    => $homelab::hubitat_hubs[$name],
+        default => {},
+      }
+      $hub_url           = $cfg['hub_url'] ? { String[1] => $cfg['hub_url'], default => $shared_hub['url'] }
+      $hub_username      = $cfg['username'] ? { String[1] => $cfg['username'], default => $shared_hub['username'] }
+      $hub_password      = $cfg['password'] ? { String[1] => $cfg['password'], default => $shared_hub['password'] }
+      $rt_stats_override = $cfg['runtime_stats_enabled']
+      $rt_stats_shared   = $shared_hub['stats_enabled']
+      $rt_stats_enabled  = ($rt_stats_override != undef) ? {
+        true    => ($rt_stats_override == true),
+        default => ($rt_stats_shared == true),
+      }
+      $rt_stats_ttl      = $cfg['runtime_stats_ttl'] ? { Integer => $cfg['runtime_stats_ttl'], default => $runtime_stats_ttl }
 
       file { $env_file:
         ensure    => file,
@@ -204,12 +219,17 @@ class homelab::hubitat2prom (
         mode      => '0640',
         show_diff => false,
         content   => epp('homelab/hubitat2prom.env.epp', {
-          'uri'       => $cfg['uri'],
-          'token'     => $cfg['token'],
-          'metrics'   => $cfg['metrics'],
-          'bind_addr' => $bind_addr,
-          'port'      => $cfg['port'],
-          'workers'   => $workers,
+          'uri'                   => $cfg['uri'],
+          'token'                 => $cfg['token'],
+          'metrics'               => $cfg['metrics'],
+          'bind_addr'             => $bind_addr,
+          'port'                  => $cfg['port'],
+          'workers'               => $workers,
+          'runtime_stats_enabled' => $rt_stats_enabled,
+          'runtime_stats_ttl'     => $rt_stats_ttl,
+          'hub_url'               => $hub_url,
+          'hub_username'          => $hub_username,
+          'hub_password'          => $hub_password,
         }),
         require   => File[$env_dir],
         notify    => Service["hubitat2prom@${name}"],
