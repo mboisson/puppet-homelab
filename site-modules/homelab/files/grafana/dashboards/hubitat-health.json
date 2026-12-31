@@ -192,7 +192,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "up{job=~\"$Hub\"}",
+          "expr": "up{job=~\"hubitat.*\"}",
           "instant": true,
           "interval": "",
           "legendFormat": "Scrape — {{job}}",
@@ -205,7 +205,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "zigbeestatus{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"}",
+          "expr": "zigbeestatus{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"}",
           "instant": true,
           "interval": "",
           "legendFormat": "Zigbee — {{device_human_label}}",
@@ -218,7 +218,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "zwavestatus{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"}",
+          "expr": "zwavestatus{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"}",
           "instant": true,
           "interval": "",
           "legendFormat": "Z-Wave — {{device_human_label}}",
@@ -303,7 +303,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "uptime{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "uptime{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "instant": true,
           "interval": "",
           "legendFormat": "{{device_human_label}}",
@@ -381,7 +381,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "cpupct{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "cpupct{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "instant": true,
           "interval": "",
           "legendFormat": "{{device_human_label}}",
@@ -459,7 +459,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "freememory{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "freememory{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "instant": true,
           "interval": "",
           "legendFormat": "{{device_human_label}}",
@@ -537,7 +537,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "temperature{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "temperature{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "instant": true,
           "interval": "",
           "legendFormat": "{{device_human_label}}",
@@ -615,7 +615,7 @@
             "uid": "homelab-victoriametrics"
           },
           "editorMode": "code",
-          "expr": "dbsize{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "dbsize{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "instant": true,
           "interval": "",
           "legendFormat": "{{device_human_label}}",
@@ -734,7 +734,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "cpupct{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "cpupct{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "includeNullMetadata": true,
           "interval": "",
@@ -750,7 +750,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "cpu15pct{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "cpu15pct{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "hide": false,
           "includeNullMetadata": true,
@@ -857,7 +857,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "freememory{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "freememory{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "hide": false,
           "includeNullMetadata": true,
@@ -874,7 +874,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "freemem15{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "freemem15{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "includeNullMetadata": true,
           "interval": "",
@@ -975,7 +975,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "uptime{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "uptime{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "includeNullMetadata": true,
           "interval": "",
@@ -1084,7 +1084,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "dbsize{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "dbsize{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "includeNullMetadata": true,
           "interval": "",
@@ -1190,7 +1190,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "temperature{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "temperature{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "includeNullMetadata": true,
           "interval": "",
@@ -1269,7 +1269,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "firmwareversionstring{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"}",
+          "expr": "firmwareversionstring{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"}",
           "fullMetaSearch": false,
           "includeNullMetadata": true,
           "interval": "",
@@ -1362,7 +1362,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "zigbeepower{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "zigbeepower{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "includeNullMetadata": true,
           "interval": "",
@@ -1378,7 +1378,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "zigbeechannel{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "zigbeechannel{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "hide": false,
           "includeNullMetadata": true,
@@ -1464,7 +1464,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "currenthsmmode{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "currenthsmmode{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "hide": false,
           "includeNullMetadata": true,
@@ -1481,7 +1481,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "zigbeestatus{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "zigbeestatus{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "hide": false,
           "includeNullMetadata": true,
@@ -1498,7 +1498,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "zigbeestatus2{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "zigbeestatus2{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "hide": false,
           "includeNullMetadata": true,
@@ -1515,7 +1515,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "zwavestatus{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "zwavestatus{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "hide": false,
           "includeNullMetadata": true,
@@ -1532,7 +1532,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "matterstatus{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "matterstatus{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "hide": false,
           "includeNullMetadata": true,
@@ -1549,7 +1549,7 @@
           },
           "disableTextWrap": false,
           "editorMode": "builder",
-          "expr": "matterenabled{job=~\"$Hub\", device_type=\"hub_information_driver_v3\"} > -5",
+          "expr": "matterenabled{job=~\"hubitat.*\", device_type=\"hub_information_driver_v3\"} > -5",
           "fullMetaSearch": false,
           "hide": false,
           "includeNullMetadata": true,
@@ -1580,7 +1580,7 @@
       },
       "id": 103,
       "panels": [],
-      "title": "Runtime Stats — Hubitat (/logs/json)",
+      "title": "Runtime Stats — Tous les Hubs (/logs/json)",
       "type": "row"
     },
     {
@@ -1588,7 +1588,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "État du dernier fetch /logs/json (cache 5 min dans hubitat2prom).",
+      "description": "État du dernier fetch /logs/json (cache 5 min dans hubitat2prom) pour chaque hub.",
       "fieldConfig": {
         "defaults": {
           "unit": "none",
@@ -1650,7 +1650,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_scrape_success{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_scrape_success{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}}",
           "refId": "A"
         }
@@ -1715,7 +1715,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_apps_busy_percent{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_apps_busy_percent{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}}",
           "refId": "A"
         }
@@ -1780,7 +1780,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_devices_busy_percent{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_devices_busy_percent{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}}",
           "refId": "A"
         }
@@ -1793,7 +1793,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Nombre d'apps et de devices dans /logs/json.",
+      "description": "Nombre d'apps et de devices dans /logs/json pour chaque hub.",
       "fieldConfig": {
         "defaults": {
           "decimals": 0,
@@ -1836,8 +1836,8 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_apps_total{job=~\"$Hub\"}",
-          "legendFormat": "Apps",
+          "expr": "hubitat_runtime_apps_total{job=~\"hubitat.*\"}",
+          "legendFormat": "{{job}} apps",
           "refId": "A"
         },
         {
@@ -1845,8 +1845,8 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_devices_total{job=~\"$Hub\"}",
-          "legendFormat": "Devices",
+          "expr": "hubitat_runtime_devices_total{job=~\"hubitat.*\"}",
+          "legendFormat": "{{job}} devs",
           "refId": "B"
         }
       ],
@@ -1858,7 +1858,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Tâches planifiées (CRON/runIn) enregistrées sur le hub.",
+      "description": "Tâches planifiées (CRON/runIn) enregistrées sur chaque hub.",
       "fieldConfig": {
         "defaults": {
           "unit": "none",
@@ -1902,7 +1902,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_jobs_total{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_jobs_total{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}}",
           "refId": "A"
         }
@@ -1967,7 +1967,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_cpu_load_5m{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_cpu_load_5m{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}}",
           "refId": "A"
         }
@@ -1980,7 +1980,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Temps occupé global des apps vs devices en % de l'uptime total du hub.",
+      "description": "Temps occupé global des apps vs devices en % de l'uptime total de chaque hub.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2026,7 +2026,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_apps_busy_percent{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_apps_busy_percent{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}} — apps %",
           "refId": "A"
         },
@@ -2035,12 +2035,12 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_devices_busy_percent{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_devices_busy_percent{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}} — devices %",
           "refId": "B"
         }
       ],
-      "title": "App vs Device Busy % Over Time",
+      "title": "App vs Device Busy % Over Time (tous les hubs)",
       "type": "timeseries"
     },
     {
@@ -2048,7 +2048,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Mémoire OS libre et heap/direct JVM du hub.",
+      "description": "Mémoire OS libre et heap/direct JVM de chaque hub.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2094,7 +2094,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_os_free_memory_bytes{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_os_free_memory_bytes{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}} — OS free",
           "refId": "A"
         },
@@ -2103,7 +2103,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_jvm_total_bytes{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_jvm_total_bytes{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}} — JVM total",
           "refId": "B"
         },
@@ -2112,7 +2112,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_jvm_free_bytes{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_jvm_free_bytes{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}} — JVM free",
           "refId": "C"
         },
@@ -2121,12 +2121,12 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_runtime_jvm_direct_bytes{job=~\"$Hub\"}",
+          "expr": "hubitat_runtime_jvm_direct_bytes{job=~\"hubitat.*\"}",
           "legendFormat": "{{job}} — JVM direct",
           "refId": "D"
         }
       ],
-      "title": "OS & JVM Memory (/hub/advanced/freeOSMemoryLast)",
+      "title": "OS & JVM Memory (tous les hubs)",
       "type": "timeseries"
     },
     {
@@ -2139,7 +2139,7 @@
       },
       "id": 104,
       "panels": [],
-      "title": "Apps & Devices — CPU & Communication",
+      "title": "Apps — CPU & Communication ($Hub)",
       "type": "row"
     },
     {
@@ -2147,7 +2147,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Part (%) du temps occupé des apps/devices filtrés par $Hub, $kind et $entity.",
+      "description": "Part (%) du temps occupé des apps sur $Hub.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2166,7 +2166,7 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 9,
+        "h": 8,
         "w": 12,
         "x": 0,
         "y": 58
@@ -2193,12 +2193,12 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, hubitat_entity_runtime_busy_percent{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`})",
-          "legendFormat": "{{job}} · {{kind}}: {{name}}",
+          "expr": "topk($top_n, hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"app\", name=~`$app`})",
+          "legendFormat": "{{name}}",
           "refId": "A"
         }
       ],
-      "title": "Top $top_n CPU % (Busy Share)",
+      "title": "Apps — Top $top_n CPU % ($Hub)",
       "type": "timeseries"
     },
     {
@@ -2206,7 +2206,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Part (%) de l'uptime total du hub consommée par chaque app/device.",
+      "description": "Part (%) de l'uptime total consommée par chaque app sur $Hub.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2225,7 +2225,7 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 9,
+        "h": 8,
         "w": 12,
         "x": 12,
         "y": 58
@@ -2252,12 +2252,12 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, hubitat_entity_runtime_total_percent{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`})",
-          "legendFormat": "{{job}} · {{kind}}: {{name}}",
+          "expr": "topk($top_n, hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"app\", name=~`$app`})",
+          "legendFormat": "{{name}}",
           "refId": "A"
         }
       ],
-      "title": "Top $top_n % of Total Hub Uptime",
+      "title": "Apps — Top $top_n % of Uptime ($Hub)",
       "type": "timeseries"
     },
     {
@@ -2265,7 +2265,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Appels cloud sortants et actions LAN/hub par minute (fenêtre 15 min).",
+      "description": "Appels cloud sortants et actions LAN/hub par minute pour les apps de $Hub.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2284,10 +2284,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 9,
+        "h": 8,
         "w": 12,
         "x": 0,
-        "y": 67
+        "y": 66
       },
       "id": 40,
       "options": {
@@ -2311,8 +2311,8 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, rate(hubitat_entity_cloud_calls_total{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}[15m]) * 60)",
-          "legendFormat": "{{job}} · cloud · {{kind}}: {{name}}",
+          "expr": "topk($top_n, rate(hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"app\", name=~`$app`}[15m]) * 60)",
+          "legendFormat": "cloud · {{name}}",
           "refId": "A"
         },
         {
@@ -2320,12 +2320,12 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, rate(hubitat_entity_hub_actions_total{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}[15m]) * 60)",
-          "legendFormat": "{{job}} · lan · {{kind}}: {{name}}",
+          "expr": "topk($top_n, rate(hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"app\", name=~`$app`}[15m]) * 60)",
+          "legendFormat": "lan · {{name}}",
           "refId": "B"
         }
       ],
-      "title": "Cloud Calls & Hub Actions Rate (/min)",
+      "title": "Apps — Top $top_n Cloud Calls & LAN Actions /min ($Hub)",
       "type": "timeseries"
     },
     {
@@ -2333,7 +2333,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Fréquence d'exécution par minute des apps/devices (fenêtre 15 min).",
+      "description": "Fréquence d'exécution par minute des apps de $Hub.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2352,10 +2352,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 9,
+        "h": 8,
         "w": 12,
         "x": 12,
-        "y": 67
+        "y": 66
       },
       "id": 41,
       "options": {
@@ -2379,12 +2379,12 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, rate(hubitat_entity_invocations_total{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}[15m]) * 60)",
-          "legendFormat": "{{job}} · {{kind}}: {{name}}",
+          "expr": "topk($top_n, rate(hubitat_entity_invocations_total{job=\"$Hub\", kind=\"app\", name=~`$app`}[15m]) * 60)",
+          "legendFormat": "{{name}}",
           "refId": "A"
         }
       ],
-      "title": "Invocations Rate (/min)",
+      "title": "Apps — Top $top_n Invocations /min ($Hub)",
       "type": "timeseries"
     },
     {
@@ -2392,7 +2392,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Taille de l'état persisté par app/device.",
+      "description": "Taille de l'état persisté des apps de $Hub.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2407,7 +2407,7 @@
         "h": 10,
         "w": 12,
         "x": 0,
-        "y": 76
+        "y": 74
       },
       "id": 42,
       "options": {
@@ -2432,12 +2432,12 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "topk($top_n, hubitat_entity_state_bytes{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`})",
-          "legendFormat": "{{job}} · {{kind}}: {{name}}",
+          "expr": "topk($top_n, hubitat_entity_state_bytes{job=\"$Hub\", kind=\"app\", name=~`$app`})",
+          "legendFormat": "{{name}}",
           "refId": "A"
         }
       ],
-      "title": "Top $top_n State Size (bytes)",
+      "title": "Apps — Top $top_n State Size ($Hub)",
       "type": "bargauge"
     },
     {
@@ -2445,69 +2445,7 @@
         "type": "prometheus",
         "uid": "homelab-victoriametrics"
       },
-      "description": "Nombre d'événements et d'états stockés par device.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "continuous-BlYlRd"
-          },
-          "min": 0,
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 10,
-        "w": 12,
-        "x": 12,
-        "y": 76
-      },
-      "id": 43,
-      "options": {
-        "displayMode": "gradient",
-        "minVizHeight": 14,
-        "minVizWidth": 0,
-        "namePlacement": "auto",
-        "orientation": "horizontal",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showUnfilled": true,
-        "valueMode": "color"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "homelab-victoriametrics"
-          },
-          "expr": "topk($top_n, hubitat_device_events_count{job=~\"$Hub\", name=~`$entity`})",
-          "legendFormat": "{{job}} · events · {{name}}",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "homelab-victoriametrics"
-          },
-          "expr": "topk($top_n, hubitat_device_states_count{job=~\"$Hub\", name=~`$entity`})",
-          "legendFormat": "{{job}} · states · {{name}}",
-          "refId": "B"
-        }
-      ],
-      "title": "Top $top_n Device Events & States Count",
-      "type": "bargauge"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "homelab-victoriametrics"
-      },
-      "description": "Tableau complet triable par app/device filtré par $Hub, $kind et $entity.",
+      "description": "Tableau complet triable/filtrable des apps de $Hub.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -2627,10 +2565,10 @@
         ]
       },
       "gridPos": {
-        "h": 12,
-        "w": 24,
-        "x": 0,
-        "y": 86
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 74
       },
       "id": 44,
       "options": {
@@ -2648,7 +2586,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_runtime_busy_percent{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}",
+          "expr": "hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"app\", name=~`$app`}",
           "format": "table",
           "instant": true,
           "refId": "A"
@@ -2658,7 +2596,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_runtime_total_percent{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}",
+          "expr": "hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"app\", name=~`$app`}",
           "format": "table",
           "instant": true,
           "refId": "B"
@@ -2668,7 +2606,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_runtime_average_seconds{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}",
+          "expr": "hubitat_entity_runtime_average_seconds{job=\"$Hub\", kind=\"app\", name=~`$app`}",
           "format": "table",
           "instant": true,
           "refId": "C"
@@ -2678,7 +2616,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_invocations_total{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}",
+          "expr": "hubitat_entity_invocations_total{job=\"$Hub\", kind=\"app\", name=~`$app`}",
           "format": "table",
           "instant": true,
           "refId": "D"
@@ -2688,7 +2626,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_cloud_calls_total{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}",
+          "expr": "hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"app\", name=~`$app`}",
           "format": "table",
           "instant": true,
           "refId": "E"
@@ -2698,7 +2636,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_hub_actions_total{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}",
+          "expr": "hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"app\", name=~`$app`}",
           "format": "table",
           "instant": true,
           "refId": "F"
@@ -2708,7 +2646,7 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_pending_events{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}",
+          "expr": "hubitat_entity_pending_events{job=\"$Hub\", kind=\"app\", name=~`$app`}",
           "format": "table",
           "instant": true,
           "refId": "G"
@@ -2718,13 +2656,13 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "expr": "hubitat_entity_state_bytes{job=~\"$Hub\", kind=~`$kind`, name=~`$entity`}",
+          "expr": "hubitat_entity_state_bytes{job=\"$Hub\", kind=\"app\", name=~`$app`}",
           "format": "table",
           "instant": true,
           "refId": "H"
         }
       ],
-      "title": "Per-App & Per-Device Runtime & Communication Details",
+      "title": "Apps — Details ($Hub)",
       "transformations": [
         {
           "id": "merge",
@@ -2737,13 +2675,13 @@
               "Time": true,
               "__name__": true,
               "instance": true,
-              "exported_instance": true
+              "exported_instance": true,
+              "job": true,
+              "kind": true
             },
             "renameByName": {
-              "job": "Hub",
-              "kind": "Type",
               "id": "ID",
-              "name": "Name",
+              "name": "App",
               "Value #A": "Busy %",
               "Value #B": "Total %",
               "Value #C": "Avg",
@@ -2752,6 +2690,681 @@
               "Value #F": "HubActions",
               "Value #G": "Pending",
               "Value #H": "State"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 84
+      },
+      "id": 105,
+      "panels": [],
+      "title": "Devices — CPU & Communication ($Hub)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Part (%) du temps occupé des devices sur $Hub.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0,
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 85
+      },
+      "id": 45,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "topk($top_n, hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"device\", name=~`$device`})",
+          "legendFormat": "{{name}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Devices — Top $top_n CPU % ($Hub)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Part (%) de l'uptime total consommée par chaque device sur $Hub.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0,
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 85
+      },
+      "id": 46,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "topk($top_n, hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"device\", name=~`$device`})",
+          "legendFormat": "{{name}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Devices — Top $top_n % of Uptime ($Hub)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Appels cloud sortants et actions LAN/hub par minute pour les devices de $Hub.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0,
+          "unit": "cpm"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 93
+      },
+      "id": 47,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "topk($top_n, rate(hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"device\", name=~`$device`}[15m]) * 60)",
+          "legendFormat": "cloud · {{name}}",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "topk($top_n, rate(hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"device\", name=~`$device`}[15m]) * 60)",
+          "legendFormat": "lan · {{name}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Devices — Top $top_n Cloud Calls & LAN Actions /min ($Hub)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Fréquence d'exécution par minute des devices de $Hub.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0,
+          "unit": "cpm"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 93
+      },
+      "id": 48,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "topk($top_n, rate(hubitat_entity_invocations_total{job=\"$Hub\", kind=\"device\", name=~`$device`}[15m]) * 60)",
+          "legendFormat": "{{name}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Devices — Top $top_n Invocations /min ($Hub)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Taille de l'état persisté des devices de $Hub.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlYlRd"
+          },
+          "min": 0,
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 101
+      },
+      "id": 49,
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 14,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "topk($top_n, hubitat_entity_state_bytes{job=\"$Hub\", kind=\"device\", name=~`$device`})",
+          "legendFormat": "{{name}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Devices — Top $top_n State Size ($Hub)",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Nombre d'événements et d'états stockés par device sur $Hub.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlYlRd"
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 101
+      },
+      "id": 50,
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 14,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "topk($top_n, hubitat_device_events_count{job=\"$Hub\", name=~`$device`})",
+          "legendFormat": "events · {{name}}",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "topk($top_n, hubitat_device_states_count{job=\"$Hub\", name=~`$device`})",
+          "legendFormat": "states · {{name}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Devices — Top $top_n Events & States Count ($Hub)",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "description": "Tableau complet triable/filtrable des devices de $Hub.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Busy %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Avg"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Runs"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cloud"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "HubActions"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pending"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Events"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "States"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 111
+      },
+      "id": 51,
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Busy %"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_entity_runtime_average_seconds{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_entity_invocations_total{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_entity_pending_events{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_entity_state_bytes{job=\"$Hub\", kind=\"device\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "H"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_device_events_count{job=\"$Hub\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "I"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "hubitat_device_states_count{job=\"$Hub\", name=~`$device`}",
+          "format": "table",
+          "instant": true,
+          "refId": "J"
+        }
+      ],
+      "title": "Devices — Details ($Hub)",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "exported_instance": true,
+              "job": true,
+              "kind": true
+            },
+            "renameByName": {
+              "id": "ID",
+              "name": "Device",
+              "Value #A": "Busy %",
+              "Value #B": "Total %",
+              "Value #C": "Avg",
+              "Value #D": "Runs",
+              "Value #E": "Cloud",
+              "Value #F": "HubActions",
+              "Value #G": "Pending",
+              "Value #H": "State",
+              "Value #I": "Events",
+              "Value #J": "States"
             }
           }
         }
@@ -2769,15 +3382,10 @@
   "templating": {
     "list": [
       {
-        "allValue": "hubitat.*",
         "current": {
-          "selected": true,
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
+          "selected": false,
+          "text": "hubitat",
+          "value": "hubitat"
         },
         "datasource": {
           "type": "prometheus",
@@ -2785,17 +3393,17 @@
         },
         "definition": "label_values(up{job=~\"hubitat.*\"}, job)",
         "hide": 0,
-        "includeAll": true,
-        "label": "Hub",
-        "multi": true,
+        "includeAll": false,
+        "label": "Hub (détails)",
+        "multi": false,
         "name": "Hub",
         "options": [],
         "query": {
           "qryType": 1,
           "query": "label_values(up{job=~\"hubitat.*\"}, job)",
-          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+          "refId": "StandardVariableQuery"
         },
-        "refresh": 1,
+        "refresh": 2,
         "regex": "",
         "skipUrlSync": false,
         "sort": 1,
@@ -2812,31 +3420,27 @@
             "$__all"
           ]
         },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "homelab-victoriametrics"
+        },
+        "definition": "label_values(hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"app\"}, name)",
         "hide": 0,
         "includeAll": true,
-        "label": "Type (Runtime)",
+        "label": "App",
         "multi": true,
-        "name": "kind",
-        "options": [
-          {
-            "selected": true,
-            "text": "All",
-            "value": "$__all"
-          },
-          {
-            "selected": false,
-            "text": "app",
-            "value": "app"
-          },
-          {
-            "selected": false,
-            "text": "device",
-            "value": "device"
-          }
-        ],
-        "query": "app,device",
+        "name": "app",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values(hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"app\"}, name)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
         "skipUrlSync": false,
-        "type": "custom"
+        "sort": 1,
+        "type": "query"
       },
       {
         "allValue": ".*",
@@ -2853,16 +3457,16 @@
           "type": "prometheus",
           "uid": "homelab-victoriametrics"
         },
-        "definition": "label_values(hubitat_entity_runtime_busy_percent{job=~\"$Hub\", kind=~`$kind`}, name)",
+        "definition": "label_values(hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"device\"}, name)",
         "hide": 0,
         "includeAll": true,
-        "label": "App / Device",
+        "label": "Device",
         "multi": true,
-        "name": "entity",
+        "name": "device",
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values(hubitat_entity_runtime_busy_percent{job=~\"$Hub\", kind=~`$kind`}, name)",
+          "query": "label_values(hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"device\"}, name)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,
