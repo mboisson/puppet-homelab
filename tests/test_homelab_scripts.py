@@ -1154,16 +1154,24 @@ class TestAsusRouterIntegration(unittest.TestCase):
         self.assertEqual(parsed["ovpn_up"], 1)
         self.assertEqual(parsed["wg_up"], 1)
 
-        # ControlMaster multiplexing is enabled when a writable control_path is given
+        # ControlMaster multiplexing uses existing socket cleanly without ControlPersist
+        import socket as _sock
         cfg = {"ssh_key_path": "/tmp/key", "ssh_user": "admin", "host": "192.0.2.1"}
         cmd_no_ctrl = mod.build_ssh_cmd(cfg, "stats")
-        self.assertNotIn("ControlMaster=auto", cmd_no_ctrl)
+        self.assertNotIn("ControlMaster=no", cmd_no_ctrl)
         with tempfile.TemporaryDirectory() as td:
             ctrl = pathlib.Path(td) / "ssh-control.sock"
-            cmd_ctrl = mod.build_ssh_cmd(cfg, "stats", control_path=ctrl)
-            self.assertIn("ControlMaster=auto", cmd_ctrl)
-            self.assertIn(f"ControlPath={ctrl}", cmd_ctrl)
-            self.assertIn("ControlPersist=3600", cmd_ctrl)
+            # Non-existent socket is skipped
+            self.assertNotIn(f"ControlPath={ctrl}", mod.build_ssh_cmd(cfg, "stats", control_path=ctrl))
+            s = _sock.socket(_sock.AF_UNIX, _sock.SOCK_STREAM)
+            try:
+                s.bind(str(ctrl))
+                cmd_ctrl = mod.build_ssh_cmd(cfg, "stats", control_path=ctrl)
+                self.assertIn("ControlMaster=no", cmd_ctrl)
+                self.assertIn(f"ControlPath={ctrl}", cmd_ctrl)
+                self.assertNotIn("ControlPersist=3600", cmd_ctrl)
+            finally:
+                s.close()
         self.assertEqual(parsed["wg_peers_total"], 2)
         self.assertEqual(parsed["wg_peers_active"], 1)
         self.assertEqual(len(parsed["aimesh_nodes"]), 2)

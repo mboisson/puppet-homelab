@@ -40,6 +40,8 @@ class homelab::router (
   $stats_bin       = '/usr/local/sbin/homelab-router-stats'
   $backup_bin      = '/usr/local/sbin/homelab-backup-router'
   $backup_status   = '/var/lib/homelab-backup/status.json'
+  $control_socket  = "${state_dir}/ssh-control.sock"
+  $ssh_mux_active  = $enabled and $enable_stats and ($ssh_key_content != undef)
   homelab::systemd_reload { 'router': }
 
   if $enabled {
@@ -58,6 +60,7 @@ class homelab::router (
         mode    => '0644',
         content => "${ssh_host_key}\n",
         require => File[$config_dir],
+        notify  => Service['homelab-router-ssh'],
       }
     }
 
@@ -70,6 +73,7 @@ class homelab::router (
         show_diff => false,
         content   => "${ssh_key_content}\n",
         require   => File[$config_dir],
+        notify    => Service['homelab-router-ssh'],
       }
     }
 
@@ -91,7 +95,7 @@ class homelab::router (
         'config_file'    => $config_file,
         'textfile_path'  => $textfile_path,
         'leases_cache'   => $leases_cache,
-        'control_socket' => "${state_dir}/ssh-control.sock",
+        'control_socket' => $control_socket,
       }),
       require => File[$config_file],
     }
@@ -106,6 +110,39 @@ class homelab::router (
         'status_file' => $backup_status,
       }),
       require => File[$config_file],
+    }
+
+    file { '/etc/systemd/system/homelab-router-ssh.service':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0644',
+      content => epp('homelab/router-ssh.service.epp', {
+        'ssh_key_path'   => $ssh_key_path,
+        'ssh_port'       => $ssh_port,
+        'ssh_user'       => $ssh_user,
+        'host'           => $host,
+        'known_hosts'    => ($ssh_host_key != undef) ? { true => $known_hosts, default => undef },
+        'state_dir'      => $state_dir,
+        'control_socket' => $control_socket,
+      }),
+      require => File[$state_dir],
+      notify  => [
+        Homelab::Systemd_reload['router'],
+        Service['homelab-router-ssh'],
+      ],
+    }
+
+    $router_ssh_key_req = ($ssh_key_content != undef) ? { true => [File[$ssh_key_path]], default => [] }
+    $router_ssh_kh_req  = ($ssh_host_key != undef) ? { true => [File[$known_hosts]], default => [] }
+
+    service { 'homelab-router-ssh':
+      ensure  => $ssh_mux_active ? { true => running, default => stopped },
+      enable  => $ssh_mux_active,
+      require => [
+        File['/etc/systemd/system/homelab-router-ssh.service'],
+        Homelab::Systemd_reload['router'],
+      ] + $router_ssh_key_req + $router_ssh_kh_req,
     }
 
     file { '/etc/systemd/system/homelab-router-stats.service':
@@ -150,7 +187,7 @@ class homelab::router (
       ],
     }
   } else {
-    service { 'homelab-router-stats.timer':
+    service { ['homelab-router-stats.timer', 'homelab-router-ssh']:
       ensure => stopped,
       enable => false,
     }

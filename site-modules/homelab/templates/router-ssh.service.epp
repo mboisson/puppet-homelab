@@ -1,0 +1,48 @@
+<%- |
+  String[1]         $ssh_key_path,
+  Integer[1, 65535] $ssh_port,
+  String[1]         $ssh_user,
+  String[1]         $host,
+  Optional[String[1]] $known_hosts,
+  String[1]         $state_dir,
+  String[1]         $control_socket,
+| -%>
+# Managed by Puppet (homelab::router)
+[Unit]
+Description=Persistent SSH ControlMaster multiplexing tunnel to ASUS router
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=<%= $ssh_key_path %>
+
+[Service]
+Type=simple
+ExecStartPre=/bin/rm -f <%= $control_socket %>
+ExecStart=/usr/bin/ssh -N -M -S <%= $control_socket %> \
+  -i <%= $ssh_key_path %> \
+  -p <%= $ssh_port %> \
+  -o IdentitiesOnly=yes \
+  -o BatchMode=yes \
+  -o ConnectTimeout=8 \
+  -o ServerAliveInterval=30 \
+  -o ServerAliveCountMax=2 \
+  -o ExitOnForwardFailure=yes \
+<% if $known_hosts != undef { -%>
+  -o UserKnownHostsFile=<%= $known_hosts %> \
+  -o StrictHostKeyChecking=yes \
+<% } else { -%>
+  -o StrictHostKeyChecking=accept-new \
+<% } -%>
+  <%= $ssh_user %>@<%= $host %>
+ExecStopPost=/bin/rm -f <%= $control_socket %>
+Restart=always
+RestartSec=10s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=<%= $state_dir %>
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

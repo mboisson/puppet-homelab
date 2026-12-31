@@ -88,11 +88,10 @@ def build_ssh_cmd(cfg: dict, remote_cmd: str, control_path: pathlib.Path = None)
         "-o", "ServerAliveInterval=30",
         "-o", "ServerAliveCountMax=2",
     ]
-    if control_path is not None and control_path.parent.is_dir() and os.access(control_path.parent, os.W_OK):
+    if control_path is not None and control_path.is_socket():
         cmd.extend([
-            "-o", "ControlMaster=auto",
+            "-o", "ControlMaster=no",
             "-o", f"ControlPath={control_path}",
-            "-o", "ControlPersist=3600",
         ])
     kh = cfg.get("known_hosts_path")
     if kh and pathlib.Path(kh).is_file():
@@ -451,21 +450,18 @@ def main() -> int:
 
     try:
         remote_cmd = "stats" if cfg.get("use_forced_command", True) else REMOTE_STATS_CMD
-        ctrl = CONTROL_SOCKET if (not dry_run and not audit_mode) else None
+        ctrl = CONTROL_SOCKET if (not dry_run and not audit_mode and CONTROL_SOCKET.is_socket()) else None
         proc = subprocess.run(
             build_ssh_cmd(cfg, remote_cmd, control_path=ctrl),
             capture_output=True,
             text=True,
             timeout=20,
         )
-        # If a multiplexed socket went stale (e.g., router reboot), drop it and retry once.
-        if proc.returncode != 0 and ctrl is not None and ctrl.exists():
-            try:
-                ctrl.unlink()
-            except OSError:
-                pass
+        # If the multiplexed ControlMaster socket failed (e.g., mid-reconnect after
+        # router reboot), fall back once to a direct SSH connection.
+        if proc.returncode != 0 and ctrl is not None:
             proc = subprocess.run(
-                build_ssh_cmd(cfg, remote_cmd, control_path=ctrl),
+                build_ssh_cmd(cfg, remote_cmd, control_path=None),
                 capture_output=True,
                 text=True,
                 timeout=20,
