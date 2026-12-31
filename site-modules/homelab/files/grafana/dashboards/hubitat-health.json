@@ -2155,15 +2155,60 @@
           },
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 12,
+            "fillOpacity": 60,
             "lineWidth": 1,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
           },
           "min": 0,
           "unit": "percent"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Total"
+            },
+            "properties": [
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "group": "none",
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -2196,6 +2241,15 @@
           "expr": "topk($top_n, hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "legendFormat": "{{name}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"app\", name=~`$app`})",
+          "legendFormat": "Total (all)",
+          "refId": "B"
         }
       ],
       "title": "Apps — Top $top_n CPU % ($Hub)",
@@ -2214,15 +2268,60 @@
           },
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 12,
+            "fillOpacity": 60,
             "lineWidth": 1,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
           },
           "min": 0,
           "unit": "percent"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Total"
+            },
+            "properties": [
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "group": "none",
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -2255,6 +2354,15 @@
           "expr": "topk($top_n, hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"app\", name=~`$app`})",
           "legendFormat": "{{name}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"app\", name=~`$app`})",
+          "legendFormat": "Total (all)",
+          "refId": "B"
         }
       ],
       "title": "Apps — Top $top_n % of Uptime ($Hub)",
@@ -2273,15 +2381,60 @@
           },
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 12,
+            "fillOpacity": 60,
             "lineWidth": 1,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
           },
           "min": 0,
           "unit": "cpm"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Total"
+            },
+            "properties": [
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "group": "none",
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -2323,6 +2476,24 @@
           "expr": "topk($top_n, rate(hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"app\", name=~`$app`}[15m]) * 60)",
           "legendFormat": "lan · {{name}}",
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(rate(hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"app\", name=~`$app`}[15m]) * 60)",
+          "legendFormat": "Total cloud (all)",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(rate(hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"app\", name=~`$app`}[15m]) * 60)",
+          "legendFormat": "Total lan (all)",
+          "refId": "D"
         }
       ],
       "title": "Apps — Top $top_n Cloud Calls & LAN Actions /min ($Hub)",
@@ -2341,15 +2512,60 @@
           },
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 12,
+            "fillOpacity": 60,
             "lineWidth": 1,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
           },
           "min": 0,
           "unit": "cpm"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Total"
+            },
+            "properties": [
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "group": "none",
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -2382,6 +2598,15 @@
           "expr": "topk($top_n, rate(hubitat_entity_invocations_total{job=\"$Hub\", kind=\"app\", name=~`$app`}[15m]) * 60)",
           "legendFormat": "{{name}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(rate(hubitat_entity_invocations_total{job=\"$Hub\", kind=\"app\", name=~`$app`}[15m]) * 60)",
+          "legendFormat": "Total (all)",
+          "refId": "B"
         }
       ],
       "title": "Apps — Top $top_n Invocations /min ($Hub)",
@@ -2723,15 +2948,60 @@
           },
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 12,
+            "fillOpacity": 60,
             "lineWidth": 1,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
           },
           "min": 0,
           "unit": "percent"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Total"
+            },
+            "properties": [
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "group": "none",
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -2764,6 +3034,15 @@
           "expr": "topk($top_n, hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "legendFormat": "{{name}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(hubitat_entity_runtime_busy_percent{job=\"$Hub\", kind=\"device\", name=~`$device`})",
+          "legendFormat": "Total (all)",
+          "refId": "B"
         }
       ],
       "title": "Devices — Top $top_n CPU % ($Hub)",
@@ -2782,15 +3061,60 @@
           },
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 12,
+            "fillOpacity": 60,
             "lineWidth": 1,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
           },
           "min": 0,
           "unit": "percent"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Total"
+            },
+            "properties": [
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "group": "none",
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -2823,6 +3147,15 @@
           "expr": "topk($top_n, hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"device\", name=~`$device`})",
           "legendFormat": "{{name}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(hubitat_entity_runtime_total_percent{job=\"$Hub\", kind=\"device\", name=~`$device`})",
+          "legendFormat": "Total (all)",
+          "refId": "B"
         }
       ],
       "title": "Devices — Top $top_n % of Uptime ($Hub)",
@@ -2841,15 +3174,60 @@
           },
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 12,
+            "fillOpacity": 60,
             "lineWidth": 1,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
           },
           "min": 0,
           "unit": "cpm"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Total"
+            },
+            "properties": [
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "group": "none",
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -2891,6 +3269,24 @@
           "expr": "topk($top_n, rate(hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"device\", name=~`$device`}[15m]) * 60)",
           "legendFormat": "lan · {{name}}",
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(rate(hubitat_entity_cloud_calls_total{job=\"$Hub\", kind=\"device\", name=~`$device`}[15m]) * 60)",
+          "legendFormat": "Total cloud (all)",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(rate(hubitat_entity_hub_actions_total{job=\"$Hub\", kind=\"device\", name=~`$device`}[15m]) * 60)",
+          "legendFormat": "Total lan (all)",
+          "refId": "D"
         }
       ],
       "title": "Devices — Top $top_n Cloud Calls & LAN Actions /min ($Hub)",
@@ -2909,15 +3305,60 @@
           },
           "custom": {
             "drawStyle": "line",
-            "fillOpacity": 12,
+            "fillOpacity": 60,
             "lineWidth": 1,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
           },
           "min": 0,
           "unit": "cpm"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^Total"
+            },
+            "properties": [
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "group": "none",
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -2950,6 +3391,15 @@
           "expr": "topk($top_n, rate(hubitat_entity_invocations_total{job=\"$Hub\", kind=\"device\", name=~`$device`}[15m]) * 60)",
           "legendFormat": "{{name}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "sum(rate(hubitat_entity_invocations_total{job=\"$Hub\", kind=\"device\", name=~`$device`}[15m]) * 60)",
+          "legendFormat": "Total (all)",
+          "refId": "B"
         }
       ],
       "title": "Devices — Top $top_n Invocations /min ($Hub)",
