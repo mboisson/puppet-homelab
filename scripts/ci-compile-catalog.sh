@@ -151,6 +151,9 @@ homelab::victorialogs::enabled: ${optional_enabled}
 homelab::hubitat_export::enabled: ${optional_enabled}
 homelab::hubitat_diagnostics::enabled: ${optional_enabled}
 homelab::hubitat_diagnostics::repo_url: 'https://github.com/example/hubitat-diagnostics.git'
+homelab::hubitat_diagnostics::instances:
+  ci:
+    enabled: ${optional_enabled}
 homelab::router::enabled: ${optional_enabled}
 homelab::notifications::pushover_enabled: ${optional_enabled}
 homelab::alertmanager::pushover_enabled: ${optional_enabled}
@@ -243,7 +246,7 @@ if optional_enabled
   json_targets << "/etc/homelab/router.json"
   json_targets << "/etc/homelab/hubitat-logs.json"
   json_targets << "/etc/homelab/hubitat-export/config.json"
-  json_targets << "/etc/homelab/hubitat-diagnostics/config.json"
+  json_targets << "/etc/homelab/hubitat-diagnostics/ci.json"
 end
 json_targets.each do |path|
   abort "Missing rendered JSON file in catalog: #{path}" unless files.key?(path)
@@ -315,7 +318,7 @@ else
   abort "logs built-in dashboard should be omitted when victorialogs is disabled" if files.key?("/var/lib/grafana/dashboards/homelab/logs.json")
   abort "hubitat-logs.json should not have content when disabled" if files.key?("/etc/homelab/hubitat-logs.json")
   abort "hubitat-export config.json should not have content when disabled" if files.key?("/etc/homelab/hubitat-export/config.json")
-  abort "hubitat-diagnostics config.json should not have content when disabled" if files.key?("/etc/homelab/hubitat-diagnostics/config.json")
+  abort "hubitat-diagnostics ci.json should not have content when disabled" if files.key?("/etc/homelab/hubitat-diagnostics/ci.json")
   abort "pushover_configs should be omitted from alertmanager.yml when disabled" if files["/etc/prometheus/alertmanager.yml"].include?("pushover_configs")
   upd_cfg = JSON.parse(files["/etc/homelab/update-alerts.json"])
   abort "optional_docker_containers should be empty when disabled" unless (upd_cfg["optional_docker_containers"] || []).empty?
