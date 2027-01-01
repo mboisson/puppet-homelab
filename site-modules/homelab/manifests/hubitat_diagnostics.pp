@@ -53,6 +53,11 @@ class homelab::hubitat_diagnostics (
 
   $active_instances = $instances.filter |$_, $cfg| { $cfg['enabled'] != false }
   $active           = $enabled and ($repo_url != undef) and ($active_instances.length > 0)
+  $default_inst_name = keys($active_instances)[0]
+  $status_file       = $default_inst_name ? {
+    undef   => "${state_dir}/latest.json",
+    default => "${state_dir}/${default_inst_name}.json",
+  }
 
   if $enabled {
     $managed_dirs = $site_repo_url ? {
@@ -101,7 +106,6 @@ class homelab::hubitat_diagnostics (
       }
     }
 
-    $default_inst_name   = keys($active_instances)[0]
     $default_config_file = $default_inst_name ? {
       undef   => "${config_root}/config.json",
       default => "${config_root}/${default_inst_name}.json",
