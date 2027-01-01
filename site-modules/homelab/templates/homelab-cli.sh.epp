@@ -203,7 +203,7 @@ cmd_logs() {
     sync|puppet) run_as_root /usr/bin/journalctl -u puppet-homelab-sync -n "${lines}" --no-pager ;;
     backup)      run_as_root /usr/bin/journalctl -u homelab-backup -n "${lines}" --no-pager ;;
     hubitat-export) run_as_root /usr/bin/journalctl -u homelab-hubitat-export -n "${lines}" --no-pager ;;
-    hubitat-diag) run_as_root /usr/bin/journalctl -u homelab-hubitat-diagnostics -n "${lines}" --no-pager ;;
+    hubitat-diag) run_as_root /usr/bin/journalctl -u 'homelab-hubitat-diagnostics-*' -n "${lines}" --no-pager ;;
     vm)          run_as_root /usr/bin/journalctl -u victoriametrics -n "${lines}" --no-pager ;;
     vl|victorialogs) run_as_root /usr/bin/journalctl -u victorialogs -n "${lines}" --no-pager ;;
     docker-logs) run_as_root /usr/bin/journalctl -u homelab-docker-logs -n "${lines}" --no-pager ;;

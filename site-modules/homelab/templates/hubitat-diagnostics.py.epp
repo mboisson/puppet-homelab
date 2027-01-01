@@ -445,9 +445,11 @@ def main() -> int:
                 sc_path = sdir / str(cfg.get("site_config_file") or "site.json")
                 if sc_path.is_file():
                     cmd.extend(["--site-config", str(sc_path)])
-                cd_path = sdir / str(cfg.get("checks_dir") or "checks")
-                if cd_path.is_dir():
-                    cmd.extend(["--checks-dir", str(cd_path)])
+                checks_dir_rel = cfg.get("checks_dir")
+                if checks_dir_rel:
+                    cd_path = sdir / str(checks_dir_rel)
+                    if cd_path.is_dir():
+                        cmd.extend(["--checks-dir", str(cd_path)])
             if args.check:
                 cmd.extend(["--check", args.check])
             if args.verbose:

@@ -56,7 +56,10 @@ class homelab::smoke_test (
   $t_autodeploy = $homelab::autodeploy::enabled ? { true => ['puppet-homelab-sync.timer'], default => [] }
   $t_hub_sync   = ($homelab::hubitat2prom::overlay_active and $homelab::hubitat2prom::config_autodeploy) ? { true => ['hubitat2prom-sync.timer'], default => [] }
   $t_hub_export = $homelab::hubitat_export::active ? { true => ['homelab-hubitat-export.timer'], default => [] }
-  $t_hub_diag   = $homelab::hubitat_diagnostics::active ? { true => ['homelab-hubitat-diagnostics.timer'], default => [] }
+  $t_hub_diag   = $homelab::hubitat_diagnostics::active ? {
+    true    => keys($homelab::hubitat_diagnostics::active_instances).map |$name| { "homelab-hubitat-diagnostics-${name}.timer" },
+    default => [],
+  }
   $t_alerts     = $homelab::update_alerts::enabled ? { true => ['homelab-update-check.timer'], default => [] }
   $t_dns_report = ($homelab::dns::enabled and $homelab::dns::report_enabled) ? { true => ['homelab-dns-report.timer'], default => [] }
   $t_heartbeat  = ($homelab::monitoring::enabled and $homelab::monitoring::heartbeat_url != undef and $homelab::monitoring::heartbeat_url !~ /REPLACE_/) ? { true => ['homelab-heartbeat.timer'], default => [] }
