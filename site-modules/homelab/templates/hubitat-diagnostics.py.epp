@@ -241,28 +241,33 @@ def summarize_results(raw_results: list, ignored_checks: set) -> dict:
 
 def render_prometheus_metrics(report: dict) -> str:
     """Render Prometheus textfile metrics for node_exporter."""
+    hub = _escape_prom_label(report.get("hub") or "")
+    hub_lbl = f'hub="{hub}"' if hub else ""
+    base_labels = f"{{{hub_lbl}}}" if hub_lbl else ""
+    hub_prefix = f"{hub_lbl}," if hub_lbl else ""
+
     lines = [
         "# HELP homelab_hubitat_diag_last_run_timestamp Unix timestamp of the last hubitat-diagnostics run.",
         "# TYPE homelab_hubitat_diag_last_run_timestamp gauge",
-        f"homelab_hubitat_diag_last_run_timestamp {float(report.get('timestamp', 0)):.3f}",
+        f"homelab_hubitat_diag_last_run_timestamp{base_labels} {float(report.get('timestamp', 0)):.3f}",
         "# HELP homelab_hubitat_diag_runner_ok 1 if hubitat-diagnostics completed and produced a valid report, 0 on runner error.",
         "# TYPE homelab_hubitat_diag_runner_ok gauge",
-        f"homelab_hubitat_diag_runner_ok {1 if report.get('runner_ok') else 0}",
+        f"homelab_hubitat_diag_runner_ok{base_labels} {1 if report.get('runner_ok') else 0}",
         "# HELP homelab_hubitat_diag_pull_ok 1 if git sync of the diagnostics repo succeeded, 0 otherwise.",
         "# TYPE homelab_hubitat_diag_pull_ok gauge",
-        f"homelab_hubitat_diag_pull_ok {1 if report.get('pull_ok', True) else 0}",
+        f"homelab_hubitat_diag_pull_ok{base_labels} {1 if report.get('pull_ok', True) else 0}",
         "# HELP homelab_hubitat_diag_duration_seconds Execution time of the last diagnostics run in seconds.",
         "# TYPE homelab_hubitat_diag_duration_seconds gauge",
-        f"homelab_hubitat_diag_duration_seconds {float(report.get('duration_seconds', 0)):.3f}",
+        f"homelab_hubitat_diag_duration_seconds{base_labels} {float(report.get('duration_seconds', 0)):.3f}",
         "# HELP homelab_hubitat_diag_failing_checks Number of active non-ignored FAIL or ERROR diagnostic checks.",
         "# TYPE homelab_hubitat_diag_failing_checks gauge",
-        f"homelab_hubitat_diag_failing_checks {len(report.get('failing') or [])}",
+        f"homelab_hubitat_diag_failing_checks{base_labels} {len(report.get('failing') or [])}",
         "# HELP homelab_hubitat_diag_checks_total Number of diagnostic checks by outcome status.",
         "# TYPE homelab_hubitat_diag_checks_total gauge",
     ]
     counts = report.get("counts") or {}
     for st in ("pass", "warn", "fail", "error", "no_events", "ignored"):
-        lines.append(f'homelab_hubitat_diag_checks_total{{status="{st}"}} {int(counts.get(st, 0))}')
+        lines.append(f'homelab_hubitat_diag_checks_total{{{hub_prefix}status="{st}"}} {int(counts.get(st, 0))}')
 
     results = report.get("results") or []
     if results:
@@ -274,7 +279,7 @@ def render_prometheus_metrics(report: dict) -> str:
             cid = _escape_prom_label(r.get("check_id") or "")
             cat = _escape_prom_label(r.get("category") or "")
             val = STATUS_NUMERIC.get(str(r.get("status") or "ERROR").upper(), 3)
-            lines.append(f'homelab_hubitat_diag_check_status{{check_id="{cid}",category="{cat}"}} {val}')
+            lines.append(f'homelab_hubitat_diag_check_status{{{hub_prefix}check_id="{cid}",category="{cat}"}} {val}')
 
     return "\n".join(lines) + "\n"
 
@@ -293,6 +298,7 @@ def build_alertmanager_payload(report: dict, cfg: dict, now_dt: datetime.datetim
         "alertname": "HomelabHubitatDiagnosticsIssue",
         "severity": severity,
         "category": "hubitat",
+        "hub": str(report.get("hub") or cfg.get("hub") or cfg.get("config_branch") or "default"),
         "host": host,
         "source": "homelab-hubitat-diagnostics",
     }
@@ -474,6 +480,7 @@ def main() -> int:
 
     duration = time.monotonic() - t0
     report = {
+        "hub": str(cfg.get("hub") or cfg.get("config_branch") or ""),
         "generated_at": now_iso,
         "timestamp": now_ts,
         "duration_seconds": round(duration, 3),

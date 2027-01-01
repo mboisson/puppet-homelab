@@ -142,6 +142,7 @@ class homelab::hubitat_diagnostics (
       $inst_ignored_checks   = $icfg['ignored_checks'] ? { undef => $ignored_checks, default => $icfg['ignored_checks'] }
 
       $inst_cfg = {
+        'hub'                  => $inst_name,
         'repo_url'             => $repo_url,
         'repo_branch'          => $repo_branch,
         'install_dir'          => $install_dir,
