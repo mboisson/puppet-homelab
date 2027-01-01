@@ -1942,6 +1942,7 @@ class TestHubitatDiagnostics(unittest.TestCase):
             "runner_ok": True,
             "pull_ok": True,
             "error": None,
+            "disabled_devices": [{"device_id": "379", "device_human_label": "Thermostat serre"}],
             **summary,
         }
         prom = self.mod.render_prometheus_metrics(report)
@@ -1950,6 +1951,7 @@ class TestHubitatDiagnostics(unittest.TestCase):
         self.assertIn('homelab_hubitat_diag_checks_total{status="ignored"} 1', prom)
         self.assertIn('homelab_hubitat_diag_check_status{check_id="live.rule_553",category="behavioral"} 2', prom)
         self.assertIn('homelab_hubitat_diag_check_status{check_id="static.ignored",category="static"} -2', prom)
+        self.assertIn('homelab_hubitat_device_disabled{device_id="379",device_human_label="Thermostat serre"} 1', prom)
 
         now = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.timezone.utc)
         cfg = {"alert_severity": "warning", "max_age_hours": 12}

@@ -281,7 +281,39 @@ def render_prometheus_metrics(report: dict) -> str:
             val = STATUS_NUMERIC.get(str(r.get("status") or "ERROR").upper(), 3)
             lines.append(f'homelab_hubitat_diag_check_status{{{hub_prefix}check_id="{cid}",category="{cat}"}} {val}')
 
+    disabled_devices = report.get("disabled_devices") or []
+    if disabled_devices:
+        lines.extend([
+            "# HELP homelab_hubitat_device_disabled 1 for each Hubitat device marked disabled in the Hubitat UI export.",
+            "# TYPE homelab_hubitat_device_disabled gauge",
+        ])
+        for dev in disabled_devices:
+            did = _escape_prom_label(dev.get("device_id") or "")
+            lbl = _escape_prom_label(dev.get("device_human_label") or "")
+            lines.append(f'homelab_hubitat_device_disabled{{{hub_prefix}device_id="{did}",device_human_label="{lbl}"}} 1')
+
     return "\n".join(lines) + "\n"
+
+
+def load_disabled_devices(cfg_dir: pathlib.Path) -> list[dict]:
+    """Read disabled devices from Hubitat export devices/devices.json."""
+    dev_file = cfg_dir / "devices" / "devices.json"
+    if not dev_file.is_file():
+        return []
+    try:
+        devs = json.loads(dev_file.read_text(encoding="utf-8"))
+        if not isinstance(devs, list):
+            return []
+        return [
+            {
+                "device_id": str(dev.get("id")),
+                "device_human_label": str(dev.get("label") or dev.get("name") or dev.get("id")),
+            }
+            for dev in devs
+            if isinstance(dev, dict) and dev.get("disabled") and dev.get("id") is not None
+        ]
+    except Exception:
+        return []
 
 
 def build_alertmanager_payload(report: dict, cfg: dict, now_dt: datetime.datetime | None = None) -> list:
@@ -473,8 +505,10 @@ def main() -> int:
             raw_doc = json.loads(json_out.read_text(encoding="utf-8"))
             ignored = {str(x) for x in (cfg.get("ignored_checks") or [])}
             summary_data = summarize_results(raw_doc.get("results") or [], ignored)
+            disabled_devices = load_disabled_devices(cfg_dir_eff)
             runner_ok = True
     except Exception as exc:
+        disabled_devices = []
         error_msg = str(exc)
         print(f"ERROR: {error_msg}", file=sys.stderr)
 
@@ -493,6 +527,7 @@ def main() -> int:
         "failing": summary_data["failing"],
         "warnings": summary_data["warnings"],
         "results": summary_data["results"],
+        "disabled_devices": disabled_devices,
     }
 
     if not args.dry_run and not args.check:
