@@ -122,59 +122,59 @@ class homelab::hubitat_diagnostics (
     }
 
     $instances.each |$inst_name, $icfg| {
-      $inst_enabled          = pick($icfg['enabled'], true)
+      $inst_enabled          = $icfg['enabled'] ? { undef => true, default => $icfg['enabled'] }
       $inst_config_file      = "${config_root}/${inst_name}.json"
       $inst_status_file      = "${state_dir}/${inst_name}.json"
       $inst_textfile_path    = "${textfile_dir}/hubitat_diagnostics_${inst_name}.prom"
       $inst_config_branch    = $icfg['config_branch'] ? { undef => $inst_name, default => $icfg['config_branch'] }
       $inst_site_config_file = $icfg['site_config_file'] ? { undef => "sites/${inst_name}/site.json", default => $icfg['site_config_file'] }
       $inst_checks_dir       = $icfg['checks_dir'] ? { undef => '', default => $icfg['checks_dir'] }
-      $inst_run_schedule     = pick($icfg['run_schedule'], $run_schedule)
-      $inst_mode             = pick($icfg['mode'], $mode)
-      $inst_window           = pick($icfg['window'], $window)
-      $inst_step             = pick($icfg['step'], $step)
-      $inst_alert_on_fail    = pick($icfg['alert_on_fail'], $alert_on_fail)
-      $inst_alert_severity   = pick($icfg['alert_severity'], $alert_severity)
-      $inst_ignored_checks   = pick($icfg['ignored_checks'], $ignored_checks)
+      $inst_run_schedule     = $icfg['run_schedule'] ? { undef => $run_schedule, default => $icfg['run_schedule'] }
+      $inst_mode             = $icfg['mode'] ? { undef => $mode, default => $icfg['mode'] }
+      $inst_window           = $icfg['window'] ? { undef => $window, default => $icfg['window'] }
+      $inst_step             = $icfg['step'] ? { undef => $step, default => $icfg['step'] }
+      $inst_alert_on_fail    = $icfg['alert_on_fail'] ? { undef => $alert_on_fail, default => $icfg['alert_on_fail'] }
+      $inst_alert_severity   = $icfg['alert_severity'] ? { undef => $alert_severity, default => $icfg['alert_severity'] }
+      $inst_ignored_checks   = $icfg['ignored_checks'] ? { undef => $ignored_checks, default => $icfg['ignored_checks'] }
 
-      $inst_json = stdlib::to_json_pretty({
-        'repo_url'            => $repo_url,
-        'repo_branch'         => $repo_branch,
-        'install_dir'         => $install_dir,
-        'entrypoint'          => $entrypoint,
-        'deploy_key_path'     => $deploy_key_path,
-        'site_repo_url'       => $site_repo_url,
-        'site_repo_branch'    => $site_repo_branch,
-        'site_install_dir'    => $site_install_dir,
+      $inst_cfg = {
+        'repo_url'             => $repo_url,
+        'repo_branch'          => $repo_branch,
+        'install_dir'          => $install_dir,
+        'entrypoint'           => $entrypoint,
+        'deploy_key_path'      => $deploy_key_path,
+        'site_repo_url'        => $site_repo_url,
+        'site_repo_branch'     => $site_repo_branch,
+        'site_install_dir'     => $site_install_dir,
         'site_deploy_key_path' => $site_deploy_key_content ? { undef => $deploy_key_path, default => $site_deploy_key_path },
-        'site_config_file'    => $inst_site_config_file,
-        'checks_dir'          => $inst_checks_dir,
-        'known_hosts_file'    => $known_hosts_file,
-        'auto_pull'           => $auto_pull,
-        'config_dir'          => $config_dir,
-        'config_branch'       => $inst_config_branch,
-        'mode'                => $inst_mode,
-        'window'              => $inst_window,
-        'step'                => $inst_step,
-        'max_age_hours'       => $max_age_hours,
-        'vm_url'              => "http://127.0.0.1:${vm_port}",
-        'vl_url'              => $vl_enabled ? { true => "http://127.0.0.1:${vl_port}", default => undef },
-        'alertmanager_url'    => $am_enabled ? { true => "http://127.0.0.1:${am_port}", default => undef },
-        'alert_on_fail'       => $inst_alert_on_fail,
-        'alert_severity'      => $inst_alert_severity,
-        'ignored_checks'      => $inst_ignored_checks,
-        'status_file'         => $inst_status_file,
-        'textfile_path'       => $inst_textfile_path,
-        'local_scheme'        => $local_scheme,
-        'local_domain'        => $local_domain,
-      })
+        'site_config_file'     => $inst_site_config_file,
+        'checks_dir'           => $inst_checks_dir,
+        'known_hosts_file'     => $known_hosts_file,
+        'auto_pull'            => $auto_pull,
+        'config_dir'           => $config_dir,
+        'config_branch'        => $inst_config_branch,
+        'mode'                 => $inst_mode,
+        'window'               => $inst_window,
+        'step'                 => $inst_step,
+        'max_age_hours'        => $max_age_hours,
+        'vm_url'               => "http://127.0.0.1:${vm_port}",
+        'vl_url'               => $vl_enabled ? { true => "http://127.0.0.1:${vl_port}", default => undef },
+        'alertmanager_url'     => $am_enabled ? { true => "http://127.0.0.1:${am_port}", default => undef },
+        'alert_on_fail'        => $inst_alert_on_fail,
+        'alert_severity'       => $inst_alert_severity,
+        'ignored_checks'       => $inst_ignored_checks,
+        'status_file'          => $inst_status_file,
+        'textfile_path'        => $inst_textfile_path,
+        'local_scheme'         => $local_scheme,
+        'local_domain'         => $local_domain,
+      }
 
       file { $inst_config_file:
         ensure  => $inst_enabled ? { true => file, default => absent },
         owner   => 'root',
         group   => 'root',
         mode    => '0640',
-        content => "${inst_json}\n",
+        content => inline_template("<%= require 'json'; JSON.pretty_generate(scope['inst_cfg']) %>\n"),
         require => File[$config_root],
       }
 
