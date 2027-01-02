@@ -456,26 +456,26 @@ homelab::grafana::alert_groups:
       homelab_log_volume_spike:
         enabled: true
         title: 'HomelabLogVolumeSpike'
-        expr: '(homelab_log_lines_1h > 500) / (avg_over_time(homelab_log_lines_1h[7d] offset 2h) > 0)'
+        expr: '(homelab_log_lines_1h > 500) - clamp_min(quantile_over_time(0.95, homelab_log_lines_1h[7d] offset 2h) * 1.5, 500)'
         op: 'gt'
-        threshold: 3
+        threshold: 0
         window: 900
         for: '15m'
         severity: 'warning'
-        summary: 'Log volume spike in {{ $labels.source }}/{{ $labels.target }} (>3x 7d baseline)'
-        description: 'Rolling 1-hour log volume for {{ $labels.source }}/{{ $labels.target }} exceeded 500 lines/h and 3x its 7-day average for 15+ minutes. Inspect in VictoriaLogs ({{ $labels.source }} / {{ $labels.target }}).'
+        summary: 'Log volume spike in {{ $labels.source }}/{{ $labels.target }} (>1.5x 7d p95)'
+        description: 'Rolling 1-hour log volume for {{ $labels.source }}/{{ $labels.target }} exceeded 500 lines/h and 1.5x its 7-day 95th percentile for 15+ minutes. Inspect in VictoriaLogs ({{ $labels.source }} / {{ $labels.target }}).'
 
       homelab_log_error_burst:
         enabled: true
         title: 'HomelabLogErrorBurst'
-        expr: '(homelab_log_errors_1h > 20) - clamp_min((avg_over_time(homelab_log_errors_1h[7d] offset 2h) or (homelab_log_errors_1h * 0)) * 3, 20)'
+        expr: '(homelab_log_errors_1h > 20) - clamp_min((quantile_over_time(0.95, homelab_log_errors_1h[7d] offset 2h) or (homelab_log_errors_1h * 0)) * 1.5, 20)'
         op: 'gt'
         threshold: 0
         window: 900
         for: '10m'
         severity: 'warning'
-        summary: 'Error log burst in {{ $labels.source }}/{{ $labels.target }}'
-        description: 'Rolling 1-hour error count for {{ $labels.source }}/{{ $labels.target }} exceeded 20 errors/h and 3x its 7-day baseline for 10+ minutes.'
+        summary: 'Error log burst in {{ $labels.source }}/{{ $labels.target }} (>1.5x 7d p95)'
+        description: 'Rolling 1-hour error count for {{ $labels.source }}/{{ $labels.target }} exceeded 20 errors/h and 1.5x its 7-day 95th percentile for 10+ minutes.'
 
       homelab_hubitat_emitter_runaway:
         enabled: true
