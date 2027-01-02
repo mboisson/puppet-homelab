@@ -287,6 +287,18 @@ homelab::grafana::alert_groups:
         summary: 'Router insecure PPTP VPN server is enabled'
         description: 'Router NVRAM reported pptpd_enable=1. PPTP is cryptographically weak and should stay disabled.'
 
+      homelab_router_vpn_clients_changed:
+        enabled: false
+        requires_feature: 'router'
+        title: 'HomelabRouterVpnClientsChanged'
+        expr: 'changes(homelab_router_vpn_clients_active[10m])'
+        op: 'gt'
+        threshold: 0
+        for: '0s'
+        severity: 'info'
+        summary: 'Router VPN client count changed on {{ $labels.tunnel }}'
+        description: 'Active connected VPN clients changed on {{ $labels.tunnel }} in the last 10 minutes. Enable in your site alerts.yaml if you want connection/disconnection notifications.'
+
       homelab_router_aimesh_node_down:
         enabled: true
         requires_feature: 'router'

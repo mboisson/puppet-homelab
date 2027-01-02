@@ -42,7 +42,9 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     for k in productid firmver buildno extendno webs_state_flag webs_state_info \
       wan0_ifname wan0_gw_ifname upnp_enable misc_http_x sshd_enable \
       vpn_server1_state vpn_serverx_eas vpn_client1_state \
-      wgs_enable wgs1_enable ipsec_server_enable pptpd_enable cfg_device_list; do
+      wgs_enable wgs1_enable ipsec_server_enable pptpd_enable cfg_device_list \
+      wgs1_c1_name wgs1_c1_addr wgs1_c2_name wgs1_c2_addr wgs1_c3_name wgs1_c3_addr \
+      wgs1_c4_name wgs1_c4_addr wgs1_c5_name wgs1_c5_addr; do
       printf '%s=%s\n' "${k}" "$(nvram get "${k}" 2>/dev/null || true)"
     done
     echo "===UPTIME==="
@@ -68,7 +70,14 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     echo "===WG==="
     wg show all dump 2>/dev/null || true
     echo "===IPSEC==="
-    if pidof charon >/dev/null 2>&1; then echo "running"; else echo "stopped"; fi
+    if pidof charon >/dev/null 2>&1; then
+      echo "running"
+      ipsec statusall 2>/dev/null | grep -E "Security Associations|Remote (XAuth|EAP) identity:" || true
+    else
+      echo "stopped"
+    fi
+    echo "===OVPNSTATUS==="
+    cat /etc/openvpn/server1/status 2>/dev/null || true
     echo "===LEASES==="
     cat /var/lib/misc/dnsmasq.leases 2>/dev/null || true
     echo "===VSERVER==="

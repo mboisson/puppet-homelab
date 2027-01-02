@@ -3048,6 +3048,11 @@
             "excludeByName": {
               "Time": true
             },
+            "indexByName": {
+              "tunnel": 0,
+              "Value #A": 1,
+              "Value #B": 2
+            },
             "renameByName": {
               "tunnel": "Tunnel",
               "Value #A": "Live",
@@ -3064,9 +3069,9 @@
           },
           "editorMode": "code",
           "expr": "sum by (tunnel) (homelab_router_vpn_up)",
-          "legendFormat": "",
-          "range": false,
+          "format": "table",
           "instant": true,
+          "legendFormat": "",
           "refId": "A"
         },
         {
@@ -3076,12 +3081,15 @@
           },
           "editorMode": "code",
           "expr": "sum by (tunnel) (homelab_router_vpn_enabled)",
-          "legendFormat": "",
-          "range": false,
+          "format": "table",
           "instant": true,
+          "legendFormat": "",
           "refId": "B"
         }
-      ]
+      ],
+      "options": {
+        "showHeader": true
+      }
     },
     {
       "id": 201,
@@ -3164,6 +3172,209 @@
         }
       ],
       "pluginVersion": "12.1.1"
+    },
+    {
+      "id": 202,
+      "type": "timeseries",
+      "title": "Clients VPN connectés",
+      "description": "Active connected VPN clients/peers per tunnel (WireGuard handshake < 3m, IPSec ESTABLISHED SAs, OpenVPN active peer/clients).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 97
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "showPoints": "auto"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "editorMode": "code",
+          "expr": "homelab_router_vpn_clients_active",
+          "legendFormat": "{{tunnel}}",
+          "range": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 203,
+      "type": "table",
+      "title": "Utilisateurs VPN connectés",
+      "description": "Active VPN sessions by tunnel and username (IPSec XAuth/EAP identity, WireGuard peer name).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 97
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "tunnel": 0,
+              "user": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "tunnel": "Tunnel",
+              "user": "Utilisateur",
+              "Value": "Sessions"
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "editorMode": "code",
+          "expr": "sum by (tunnel, user) (homelab_router_vpn_user_active > 0)",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 204,
+      "type": "state-timeline",
+      "title": "Historique des utilisateurs VPN",
+      "description": "Connection history per tunnel and username (IPSec XAuth/EAP identity, WireGuard peer name).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-victoriametrics"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 104
+      },
+      "pluginVersion": "12.1.1",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "semi-dark-blue",
+                  "index": 0,
+                  "text": "Offline"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "Online"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "semi-dark-blue",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "alignValue": "left",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "mergeValues": true,
+        "rowHeight": 0.85,
+        "showValue": "always",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "homelab-victoriametrics"
+          },
+          "expr": "homelab_router_vpn_user_active",
+          "legendFormat": "{{tunnel}} — {{user}}",
+          "refId": "A",
+          "interval": "",
+          "range": true
+        }
+      ]
     }
   ],
   "refresh": "1m",

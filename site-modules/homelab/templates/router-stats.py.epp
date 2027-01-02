@@ -34,7 +34,9 @@ REMOTE_STATS_CMD = (
     'for k in productid firmver buildno extendno webs_state_flag webs_state_info '
     'wan0_ifname wan0_gw_ifname upnp_enable misc_http_x sshd_enable '
     'vpn_server1_state vpn_serverx_eas vpn_client1_state '
-    'wgs_enable wgs1_enable ipsec_server_enable pptpd_enable cfg_device_list; do '
+    'wgs_enable wgs1_enable ipsec_server_enable pptpd_enable cfg_device_list '
+    'wgs1_c1_name wgs1_c1_addr wgs1_c2_name wgs1_c2_addr wgs1_c3_name wgs1_c3_addr '
+    'wgs1_c4_name wgs1_c4_addr wgs1_c5_name wgs1_c5_addr; do '
     'printf "%s=%s\\n" "$k" "$(nvram get "$k" 2>/dev/null)"; done; '
     'echo "===UPTIME==="; cat /proc/uptime 2>/dev/null; '
     'echo "===LOAD==="; cat /proc/loadavg 2>/dev/null; '
@@ -48,7 +50,8 @@ REMOTE_STATS_CMD = (
     'for i in $(awk -F: "/wl[0-9]+\\.[0-9]+:/{gsub(/ /,\"\",\\$1); print \\$1}" /proc/net/dev 2>/dev/null); do '
     'printf "%s %s\\n" "$i" "$(wl -i "$i" assoclist 2>/dev/null | wc -l)"; done; '
     'echo "===WG==="; wg show all dump 2>/dev/null || true; '
-    'echo "===IPSEC==="; if pidof charon >/dev/null 2>&1; then echo "running"; else echo "stopped"; fi; '
+    'echo "===IPSEC==="; if pidof charon >/dev/null 2>&1; then echo "running"; ipsec statusall 2>/dev/null | grep -E "Security Associations|Remote (XAuth|EAP) identity:" || true; else echo "stopped"; fi; '
+    'echo "===OVPNSTATUS==="; cat /etc/openvpn/server1/status 2>/dev/null || true; '
     'echo "===LEASES==="; cat /var/lib/misc/dnsmasq.leases 2>/dev/null || true; '
     'echo "===VSERVER==="; iptables -t nat -S VSERVER 2>/dev/null || true; '
     'echo "===UPNP==="; iptables -t nat -S UPNP 2>/dev/null || true'
@@ -204,6 +207,17 @@ def parse_router_snapshot(raw: str, now_ts=None, extra_ifaces=None) -> dict:
                 "tx_drop": int(cols[11]),
             }
 
+    wg_ip_to_name = {}
+    vpn_user_active = {}
+    for idx in range(1, 6):
+        cname = (nvram.get(f"wgs1_c{idx}_name") or "").strip()
+        caddr = (nvram.get(f"wgs1_c{idx}_addr") or "").strip()
+        if cname:
+            vpn_user_active[("wireguard_wgs1", cname)] = 0
+            if caddr:
+                wg_ip_to_name[caddr] = cname
+                wg_ip_to_name[caddr.split("/", 1)[0]] = cname
+
     wg_up = 0
     wg_peers_total = 0
     wg_peers_active = 0
@@ -217,6 +231,10 @@ def parse_router_snapshot(raw: str, now_ts=None, extra_ifaces=None) -> dict:
                 hs = int(cols[5])
                 if hs > 0 and (now_ts - hs) <= 180:
                     wg_peers_active += 1
+                    peer_aips = cols[3].strip().split(",")[0].strip()
+                    uname = wg_ip_to_name.get(peer_aips) or wg_ip_to_name.get(peer_aips.split("/", 1)[0])
+                    if uname:
+                        vpn_user_active[("wireguard_wgs1", uname)] = vpn_user_active.get(("wireguard_wgs1", uname), 0) + 1
             except ValueError:
                 pass
 
@@ -226,6 +244,30 @@ def parse_router_snapshot(raw: str, now_ts=None, extra_ifaces=None) -> dict:
     ipsec_enabled = 1 if nvram.get("ipsec_server_enable") == "1" else 0
     pptpd_enabled = 1 if nvram.get("pptpd_enable") == "1" else 0
     ipsec_up = 1 if any(line.strip() == "running" for line in (sec.get("IPSEC") or [])) else 0
+    ipsec_clients_active = 0
+    for line in sec.get("IPSEC") or []:
+        m_ipsec = re.search(r"Security Associations \((\d+)\s+up", line)
+        if m_ipsec:
+            ipsec_clients_active = int(m_ipsec.group(1))
+        m_ident = re.search(r"Remote (?:XAuth|EAP) identity:\s*(\S+)", line)
+        if m_ident:
+            uname = m_ident.group(1).strip()
+            vpn_user_active[("ipsec_server", uname)] = vpn_user_active.get(("ipsec_server", uname), 0) + 1
+
+    ovpn_clients_active = 0
+    ovpn_status_lines = sec.get("OVPNSTATUS") or []
+    client_list_hits = sum(1 for line in ovpn_status_lines if line.startswith("CLIENT_LIST,"))
+    if client_list_hits > 0:
+        ovpn_clients_active = client_list_hits
+    elif ovpn_up == 1 and any(line.startswith("REMOTE,") for line in ovpn_status_lines):
+        for line in ovpn_status_lines:
+            if line.startswith("Auth read bytes,"):
+                try:
+                    if int(line.split(",", 1)[1].strip()) > 0:
+                        ovpn_clients_active = 1
+                except ValueError:
+                    pass
+                break
 
     # Parse AsusWRT AiMesh cfg_device_list: "<MODEL>IP>MAC>CAP_FLAG<..."
     # CAP_FLAG=1 is the primary router (CAP); CAP_FLAG=0 are AiMesh nodes (RE).
@@ -272,6 +314,9 @@ def parse_router_snapshot(raw: str, now_ts=None, extra_ifaces=None) -> dict:
         "wgs_enabled": wgs_enabled,
         "ipsec_up": ipsec_up,
         "ipsec_enabled": ipsec_enabled,
+        "ipsec_clients_active": ipsec_clients_active,
+        "ovpn_clients_active": ovpn_clients_active,
+        "vpn_user_active": vpn_user_active,
         "pptpd_enabled": pptpd_enabled,
         "wg_peers_total": wg_peers_total,
         "wg_peers_active": wg_peers_active,
@@ -403,6 +448,25 @@ def render_prometheus(parsed: dict, ok: bool = True) -> str:
         f'homelab_router_vpn_enabled{{tunnel="wireguard_wgs1"}} {int(parsed.get("wgs_enabled", 0))}',
         f'homelab_router_vpn_enabled{{tunnel="ipsec_server"}} {int(parsed.get("ipsec_enabled", 0))}',
         f'homelab_router_vpn_enabled{{tunnel="pptpd"}} {int(parsed.get("pptpd_enabled", 0))}',
+        "# HELP homelab_router_vpn_clients_active Active connected VPN clients/peers per tunnel.",
+        "# TYPE homelab_router_vpn_clients_active gauge",
+        f'homelab_router_vpn_clients_active{{tunnel="openvpn_server1"}} {int(parsed.get("ovpn_clients_active", 0))}',
+        f'homelab_router_vpn_clients_active{{tunnel="wireguard_wgs1"}} {int(parsed.get("wg_peers_active", 0))}',
+        f'homelab_router_vpn_clients_active{{tunnel="ipsec_server"}} {int(parsed.get("ipsec_clients_active", 0))}',
+    ])
+
+    vpn_users = parsed.get("vpn_user_active") or {}
+    if vpn_users:
+        lines.extend([
+            "# HELP homelab_router_vpn_user_active Active connected VPN sessions per tunnel and username.",
+            "# TYPE homelab_router_vpn_user_active gauge",
+        ])
+        for (tunnel, user), count in sorted(vpn_users.items()):
+            lines.append(
+                f'homelab_router_vpn_user_active{{tunnel="{_escape_label(tunnel)}",user="{_escape_label(user)}"}} {int(count)}'
+            )
+
+    lines.extend([
         "# HELP homelab_router_wireguard_peers_total Configured WireGuard peers on router.",
         "# TYPE homelab_router_wireguard_peers_total gauge",
         f'homelab_router_wireguard_peers_total {int(parsed.get("wg_peers_total", 0))}',
