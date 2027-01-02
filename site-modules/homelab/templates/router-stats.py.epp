@@ -33,7 +33,8 @@ REMOTE_STATS_CMD = (
     'echo "===NVRAM==="; '
     'for k in productid firmver buildno extendno webs_state_flag webs_state_info '
     'wan0_ifname wan0_gw_ifname upnp_enable misc_http_x sshd_enable '
-    'vpn_server1_state vpn_client1_state cfg_device_list; do '
+    'vpn_server1_state vpn_serverx_eas vpn_client1_state '
+    'wgs_enable wgs1_enable ipsec_server_enable pptpd_enable cfg_device_list; do '
     'printf "%s=%s\\n" "$k" "$(nvram get "$k" 2>/dev/null)"; done; '
     'echo "===UPTIME==="; cat /proc/uptime 2>/dev/null; '
     'echo "===LOAD==="; cat /proc/loadavg 2>/dev/null; '
@@ -47,6 +48,7 @@ REMOTE_STATS_CMD = (
     'for i in $(awk -F: "/wl[0-9]+\\.[0-9]+:/{gsub(/ /,\"\",\\$1); print \\$1}" /proc/net/dev 2>/dev/null); do '
     'printf "%s %s\\n" "$i" "$(wl -i "$i" assoclist 2>/dev/null | wc -l)"; done; '
     'echo "===WG==="; wg show all dump 2>/dev/null || true; '
+    'echo "===IPSEC==="; if pidof charon >/dev/null 2>&1; then echo "running"; else echo "stopped"; fi; '
     'echo "===LEASES==="; cat /var/lib/misc/dnsmasq.leases 2>/dev/null || true; '
     'echo "===VSERVER==="; iptables -t nat -S VSERVER 2>/dev/null || true; '
     'echo "===UPNP==="; iptables -t nat -S UPNP 2>/dev/null || true'
@@ -219,6 +221,11 @@ def parse_router_snapshot(raw: str, now_ts=None, extra_ifaces=None) -> dict:
                 pass
 
     ovpn_up = 1 if nvram.get("vpn_server1_state") == "2" else 0
+    ovpn_enabled = 1 if "1" in (nvram.get("vpn_serverx_eas") or "").split(",") else 0
+    wgs_enabled = 1 if nvram.get("wgs_enable") == "1" and nvram.get("wgs1_enable") == "1" else 0
+    ipsec_enabled = 1 if nvram.get("ipsec_server_enable") == "1" else 0
+    pptpd_enabled = 1 if nvram.get("pptpd_enable") == "1" else 0
+    ipsec_up = 1 if any(line.strip() == "running" for line in (sec.get("IPSEC") or [])) else 0
 
     # Parse AsusWRT AiMesh cfg_device_list: "<MODEL>IP>MAC>CAP_FLAG<..."
     # CAP_FLAG=1 is the primary router (CAP); CAP_FLAG=0 are AiMesh nodes (RE).
@@ -260,7 +267,12 @@ def parse_router_snapshot(raw: str, now_ts=None, extra_ifaces=None) -> dict:
         "wifi_clients": wifi_clients,
         "net_stats": net_stats,
         "ovpn_up": ovpn_up,
+        "ovpn_enabled": ovpn_enabled,
         "wg_up": wg_up,
+        "wgs_enabled": wgs_enabled,
+        "ipsec_up": ipsec_up,
+        "ipsec_enabled": ipsec_enabled,
+        "pptpd_enabled": pptpd_enabled,
         "wg_peers_total": wg_peers_total,
         "wg_peers_active": wg_peers_active,
         "aimesh_nodes": aimesh_nodes,
@@ -384,6 +396,13 @@ def render_prometheus(parsed: dict, ok: bool = True) -> str:
         "# TYPE homelab_router_vpn_up gauge",
         f'homelab_router_vpn_up{{tunnel="openvpn_server1"}} {int(parsed.get("ovpn_up", 0))}',
         f'homelab_router_vpn_up{{tunnel="wireguard_wgs1"}} {int(parsed.get("wg_up", 0))}',
+        f'homelab_router_vpn_up{{tunnel="ipsec_server"}} {int(parsed.get("ipsec_up", 0))}',
+        "# HELP homelab_router_vpn_enabled Router VPN server NVRAM enabled state (1=enabled, 0=disabled).",
+        "# TYPE homelab_router_vpn_enabled gauge",
+        f'homelab_router_vpn_enabled{{tunnel="openvpn_server1"}} {int(parsed.get("ovpn_enabled", 0))}',
+        f'homelab_router_vpn_enabled{{tunnel="wireguard_wgs1"}} {int(parsed.get("wgs_enabled", 0))}',
+        f'homelab_router_vpn_enabled{{tunnel="ipsec_server"}} {int(parsed.get("ipsec_enabled", 0))}',
+        f'homelab_router_vpn_enabled{{tunnel="pptpd"}} {int(parsed.get("pptpd_enabled", 0))}',
         "# HELP homelab_router_wireguard_peers_total Configured WireGuard peers on router.",
         "# TYPE homelab_router_wireguard_peers_total gauge",
         f'homelab_router_wireguard_peers_total {int(parsed.get("wg_peers_total", 0))}',

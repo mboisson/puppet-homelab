@@ -1,0 +1,53 @@
+<%- |
+  String[1] $ssh_key_path,
+  String[1] $known_hosts_path,
+  String[1] $ssh_user,
+  String[1] $host,
+  Integer[1, 65535] $ssh_port,
+  Array[String[1]] $allowed_vpn_toggles,
+| -%>
+#!/bin/sh
+# Managed by Puppet (homelab::router)
+# Invokes the optional router forced-command script (/jffs/homelab-vpn-control.sh)
+# using a dedicated SSH key, separate from read-only telemetry.
+set -eu
+
+if [ "$#" -ne 2 ]; then
+  echo "Usage: $(basename "$0") <on|off> <<%= $allowed_vpn_toggles.join('|') %>>" >&2
+  exit 2
+fi
+
+action="$1"
+profile="$2"
+
+case "${action}" in
+  on|off) ;;
+  *)
+    echo "ERROR: Invalid action '${action}' (expected 'on' or 'off')" >&2
+    exit 2
+    ;;
+esac
+
+allowed="false"
+for p in <%= $allowed_vpn_toggles.join(' ') %>; do
+  if [ "${profile}" = "${p}" ]; then
+    allowed="true"
+    break
+  fi
+done
+
+if [ "${allowed}" != "true" ]; then
+  echo "ERROR: VPN toggle not permitted for '${profile}'" >&2
+  exit 1
+fi
+
+exec /usr/bin/ssh \
+  -i "<%= $ssh_key_path %>" \
+  -p "<%= $ssh_port %>" \
+  -o IdentitiesOnly=yes \
+  -o BatchMode=yes \
+  -o ConnectTimeout=8 \
+  -o StrictHostKeyChecking=yes \
+  -o "UserKnownHostsFile=<%= $known_hosts_path %>" \
+  "<%= $ssh_user %>@<%= $host %>" \
+  "vpn-${action}:${profile}"

@@ -22,3 +22,7 @@ homelab::router::tracked_ifaces:
   - 'wgs1'
 homelab::router::alert_temp_celsius: 85
 homelab::router::expected_aimesh_nodes: 0
+homelab::router::enable_vpn_control: false
+homelab::router::vpn_control_ssh_key_path: '/etc/homelab/router_vpn_ssh_key'
+homelab::router::vpn_control_ssh_key_content: ~
+homelab::router::allowed_vpn_toggles: []

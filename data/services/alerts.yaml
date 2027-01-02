@@ -275,6 +275,18 @@ homelab::grafana::alert_groups:
         summary: 'Router OpenVPN server (openvpn_server1) is down'
         description: 'Router reported openvpn_server1 down for 5 minutes. Check router VPN settings.'
 
+      homelab_router_pptpd_enabled:
+        enabled: true
+        requires_feature: 'router'
+        title: 'HomelabRouterPptpEnabled'
+        expr: 'homelab_router_vpn_enabled{tunnel="pptpd"}'
+        op: 'gt'
+        threshold: 0
+        for: '2m'
+        severity: 'warning'
+        summary: 'Router insecure PPTP VPN server is enabled'
+        description: 'Router NVRAM reported pptpd_enable=1. PPTP is cryptographically weak and should stay disabled.'
+
       homelab_router_aimesh_node_down:
         enabled: true
         requires_feature: 'router'

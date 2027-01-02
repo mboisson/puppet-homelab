@@ -29,6 +29,10 @@ class homelab::router (
   Array[String[1]] $tracked_ifaces             = ['br0', 'tun21', 'wgs1'],
   Integer[50, 105] $alert_temp_celsius         = 85,
   Integer[0] $expected_aimesh_nodes            = 0,
+  Boolean $enable_vpn_control                  = false,
+  String[1] $vpn_control_ssh_key_path          = '/etc/homelab/router_vpn_ssh_key',
+  Optional[String[1]] $vpn_control_ssh_key_content = undef,
+  Array[Enum['wgs1', 'ipsec', 'ovpn1']] $allowed_vpn_toggles = [],
 ) {
   $config_dir      = '/etc/homelab'
   $config_file     = "${config_dir}/router.json"
@@ -39,6 +43,7 @@ class homelab::router (
   $textfile_path   = "${textfile_dir}/router.prom"
   $stats_bin       = '/usr/local/sbin/homelab-router-stats'
   $backup_bin      = '/usr/local/sbin/homelab-backup-router'
+  $vpn_bin         = '/usr/local/sbin/homelab-router-vpn'
   $backup_status   = '/var/lib/homelab-backup/status.json'
   $control_socket  = "${state_dir}/ssh-control.sock"
   $ssh_mux_active  = $enabled and $enable_stats and ($ssh_key_content != undef)
@@ -190,13 +195,47 @@ class homelab::router (
         Homelab::Systemd_reload['router'],
       ],
     }
+
+    if $enable_vpn_control and !empty($allowed_vpn_toggles) {
+      if $vpn_control_ssh_key_content != undef {
+        file { $vpn_control_ssh_key_path:
+          ensure    => file,
+          owner     => 'root',
+          group     => 'root',
+          mode      => '0600',
+          show_diff => false,
+          content   => "${vpn_control_ssh_key_content}\n",
+          require   => File[$config_dir],
+        }
+      }
+
+      file { $vpn_bin:
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0750',
+        content => epp('homelab/router-vpn.sh.epp', {
+          'ssh_key_path'        => $vpn_control_ssh_key_path,
+          'known_hosts_path'    => $known_hosts,
+          'ssh_user'            => $ssh_user,
+          'host'                => $host,
+          'ssh_port'            => $ssh_port,
+          'allowed_vpn_toggles' => $allowed_vpn_toggles,
+        }),
+        require => File[$config_dir],
+      }
+    } else {
+      file { $vpn_bin:
+        ensure => absent,
+      }
+    }
   } else {
     service { ['homelab-router-stats.timer', 'homelab-router-ssh']:
       ensure => stopped,
       enable => false,
     }
 
-    file { [$config_file, $known_hosts, $stats_bin, $backup_bin, $textfile_path, $leases_cache]:
+    file { [$config_file, $known_hosts, $stats_bin, $backup_bin, $vpn_bin, $textfile_path, $leases_cache]:
       ensure => absent,
     }
   }

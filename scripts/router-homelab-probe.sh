@@ -12,7 +12,9 @@
 #
 # Dropbear does not support OpenSSH's `from=` option, so this script enforces
 # the allowed client IP directly via $SSH_CONNECTION and permits ONLY 5 fixed
-# read-only/backup tokens via $SSH_ORIGINAL_COMMAND (zero interactive shell).
+# read-only/backup tokens via $SSH_ORIGINAL_COMMAND (zero interactive shell,
+# zero write operations). For optional VPN toggle control, pair a separate SSH
+# key with scripts/router-homelab-vpn-control.sh.
 
 set -eu
 
@@ -39,7 +41,8 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     echo "===NVRAM==="
     for k in productid firmver buildno extendno webs_state_flag webs_state_info \
       wan0_ifname wan0_gw_ifname upnp_enable misc_http_x sshd_enable \
-      vpn_server1_state vpn_client1_state cfg_device_list; do
+      vpn_server1_state vpn_serverx_eas vpn_client1_state \
+      wgs_enable wgs1_enable ipsec_server_enable pptpd_enable cfg_device_list; do
       printf '%s=%s\n' "${k}" "$(nvram get "${k}" 2>/dev/null || true)"
     done
     echo "===UPTIME==="
@@ -64,6 +67,8 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     done
     echo "===WG==="
     wg show all dump 2>/dev/null || true
+    echo "===IPSEC==="
+    if pidof charon >/dev/null 2>&1; then echo "running"; else echo "stopped"; fi
     echo "===LEASES==="
     cat /var/lib/misc/dnsmasq.leases 2>/dev/null || true
     echo "===VSERVER==="
