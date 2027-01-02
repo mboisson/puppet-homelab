@@ -17,7 +17,6 @@ class homelab::reolink (
   Optional[String[1]] $default_password  = undef,
   String[1] $interval                    = '2min',
   Integer[5, 60] $timeout_sec            = 15,
-  Integer[1, 99] $storage_warn_pct       = 90,
   Hash[String[1], Hash] $instances       = {},
 ) {
   $config_dir    = '/etc/homelab'

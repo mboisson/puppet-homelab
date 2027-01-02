@@ -212,7 +212,6 @@ class homelab::grafana (
     $alert_router_temp_celsius        = lookup('homelab::router::alert_temp_celsius', Integer[50, 105], 'first', 85)
     $alert_expected_aimesh_nodes      = lookup('homelab::router::expected_aimesh_nodes', Integer[0], 'first', 0)
     $alert_hubitat_diag_max_age_hours = lookup('homelab::hubitat_diagnostics::max_age_hours', Integer[1], 'first', 12)
-    $alert_reolink_storage_warn_pct   = lookup('homelab::reolink::storage_warn_pct', Integer[1, 99], 'first', 90)
     $local_scheme                     = $homelab::local_scheme
     $local_domain                     = $homelab::local_domain
 

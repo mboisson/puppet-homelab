@@ -14,7 +14,7 @@ Polls **one or more** Reolink Home Hubs, NVRs, or standalone cameras via their l
 - **Single Home Hub / NVR or multiple standalone cameras:** Configure any number of targets under `homelab::reolink::instances` (deep-merged from `secrets.eyaml`). Every exported metric carries a `target="<instance>"` label so multiple independent cameras never collide.
 - **Shared or per-instance credentials:** Set `default_username` / `default_password` for uniform camera fleets, or override `username` / `password` per instance.
 - **Built-in Grafana dashboard:** Automatically provisions **Reolink — Cameras & Storage** (`uid: reolink-health`) into `Infrastructure` when `homelab::reolink::enabled: true` (multi-target `$target` variable supporting hubs, NVRs, and standalone cameras).
-- **Built-in alerts (feature-gated):** Automatically enables `HomelabReolinkPollerFailed`, `HomelabReolinkStorageError` (critical), `HomelabReolinkStorageFull`, and `HomelabReolinkChannelOffline` in `data/services/alerts.yaml`.
+- **Built-in alerts (feature-gated):** Automatically enables `HomelabReolinkPollerFailed`, `HomelabReolinkStorageError` (critical), and `HomelabReolinkChannelOffline` in `data/services/alerts.yaml`. Storage fullness is intentionally not alerted because looping NVR/Home Hub recording keeps disks near 100% and overwrites older clips.
 
 ### Example — Single Home Hub
 
@@ -52,7 +52,6 @@ homelab::reolink::instances:
 | `homelab::reolink::default_password` | `Optional[String[1]]` | `undef` | Default Reolink API password (encrypted in `secrets.eyaml`). |
 | `homelab::reolink::interval` | `String[1]` | `'2min'` | Polling interval (`OnUnitActiveSec`). |
 | `homelab::reolink::timeout_sec` | `Integer[5, 60]` | `15` | Per-request HTTP timeout in seconds. |
-| `homelab::reolink::storage_warn_pct` | `Integer[1, 99]` | `90` | Used-storage percentage threshold for `HomelabReolinkStorageFull`. |
 | `homelab::reolink::instances` | `Hash[String[1], Hash]` | `{}` | Deep-merged map of targets (`host`, `port`, `use_https`, `verify_tls`, `username`, `password`, `timeout_sec`, `enabled`). |
 
 ## Exported Metrics

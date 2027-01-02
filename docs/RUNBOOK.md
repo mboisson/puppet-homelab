@@ -86,7 +86,6 @@ Managed by `homelab::base` at `/usr/local/bin/homelab` (automatically invokes `s
 | `HomelabIspDownloadSlow` | Warning | ISP download dropped below configured Mbps floor | Re-run `homelab speedtest --dry-run` and check router/modem signal levels. |
 | `HomelabReolinkPollerFailed` | Warning | `homelab-reolink-stats` failed to poll a Reolink hub/NVR/camera for 10m | Run `homelab logs reolink 80` and verify IP, port, and API credentials in `secrets.eyaml`. |
 | `HomelabReolinkStorageError` | Critical | Reolink SD/HDD reported unformatted, unmounted, or zero capacity | Check storage status in the Reolink app; reformat or replace the failing drive/card. |
-| `HomelabReolinkStorageFull` | Warning | Reolink SD/HDD usage exceeded `homelab::reolink::storage_warn_pct` (default 90%) | Confirm overwrite mode is enabled in Reolink app or expand storage. |
 | `HomelabReolinkChannelOffline` | Warning | A Reolink camera channel reported offline for 10m | Check camera power/Wi-Fi signal and Reolink Home Hub status (`homelab logs scrypted`). |
 
 ### Push-Based Host, Security & Update Alerts

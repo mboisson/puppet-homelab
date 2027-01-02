@@ -24,5 +24,4 @@ homelab::reolink::default_username: 'admin'
 homelab::reolink::default_password: ~
 homelab::reolink::interval: '2min'
 homelab::reolink::timeout_sec: 15
-homelab::reolink::storage_warn_pct: 90
 homelab::reolink::instances: {}

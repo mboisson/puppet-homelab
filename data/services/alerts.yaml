@@ -412,18 +412,6 @@ homelab::grafana::alert_groups:
         summary: 'Reolink storage error ({{ $labels.target }} / {{ $labels.name }})'
         description: 'Reolink storage device {{ $labels.name }} (hdd {{ $labels.hdd }}) on {{ $labels.target }} reported unformatted, unmounted, or zero capacity.'
 
-      homelab_reolink_storage_full:
-        enabled: true
-        title: 'HomelabReolinkStorageFull'
-        expr: 'homelab_reolink_hdd_used_ratio'
-        op: 'gt'
-        threshold_var: 'reolink_storage_warn_ratio'
-        window: 600
-        for: '30m'
-        severity: 'warning'
-        summary: 'Reolink storage nearly full ({{ $labels.target }} / {{ $labels.name }})'
-        description: 'Reolink storage device {{ $labels.name }} on {{ $labels.target }} exceeded the configured usage threshold ({{ $values.B.Value }}).'
-
       homelab_reolink_channel_offline:
         enabled: true
         title: 'HomelabReolinkChannelOffline'
