@@ -114,6 +114,7 @@ EXPECTED_CLASSES=(
   "homelab::hubitat2prom"
   "homelab::hubitat_export"
   "homelab::hubitat_diagnostics"
+  "homelab::reolink"
   "homelab::monitoring"
   "homelab::router"
   "homelab::alertmanager"
@@ -154,6 +155,12 @@ homelab::hubitat_diagnostics::repo_url: 'https://github.com/example/hubitat-diag
 homelab::hubitat_diagnostics::instances:
   ci:
     enabled: ${optional_enabled}
+homelab::reolink::enabled: ${optional_enabled}
+homelab::reolink::instances:
+  home_hub:
+    host: '192.0.2.140'
+    port: 80
+    password: 'ci-dummy-reolink-password'
 homelab::router::enabled: ${optional_enabled}
 homelab::notifications::pushover_enabled: ${optional_enabled}
 homelab::alertmanager::pushover_enabled: ${optional_enabled}
@@ -247,6 +254,8 @@ if optional_enabled
   json_targets << "/etc/homelab/hubitat-logs.json"
   json_targets << "/etc/homelab/hubitat-export/config.json"
   json_targets << "/etc/homelab/hubitat-diagnostics/ci.json"
+  json_targets << "/etc/homelab/reolink.json"
+  json_targets << "/var/lib/grafana/dashboards/homelab/reolink.json"
 end
 json_targets.each do |path|
   abort "Missing rendered JSON file in catalog: #{path}" unless files.key?(path)
@@ -455,7 +464,7 @@ known_metric_prefixes = (
     "node_", "probe_", "up", "zigbeestatus", "cpu5min", "freememory",
     "isp_speedtest_", "homelab_container_", "homelab_nvme_", "homelab_disk_",
     "homelab_ata_", "homelab_backup_", "homelab_puppet_sync_", "homelab_router_",
-    "homelab_hubitat_diag_",
+    "homelab_hubitat_diag_", "homelab_reolink_",
     "lan_devices_",
 )
 promql_funcs = {"max", "min", "sum", "avg", "abs", "rate", "increase", "time", "by", "without"}

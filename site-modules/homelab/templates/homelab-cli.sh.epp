@@ -46,7 +46,7 @@ Commands:
 
 Log aliases:
   ha<% $ha_log_aliases.each |$alias_name, $_cname| { %>, <%= $alias_name %><% } %>, scrypted, homebox, wallos, speedtest, nextcloud, nextcloud-db, nextcloud-redis (Docker containers)
-  sync, backup, hubitat-export, hubitat-diag, vm, vl, docker-logs, hubitat-logs, grafana, alerts, dns, unbound, caddy, cloudflared, hubitat, healthkit, smartd, router
+  sync, backup, hubitat-export, hubitat-diag, reolink, vm, vl, docker-logs, hubitat-logs, grafana, alerts, dns, unbound, caddy, cloudflared, hubitat, healthkit, smartd, router
 EOF
 }
 
@@ -204,6 +204,7 @@ cmd_logs() {
     backup)      run_as_root /usr/bin/journalctl -u homelab-backup -n "${lines}" --no-pager ;;
     hubitat-export) run_as_root /usr/bin/journalctl -u homelab-hubitat-export -n "${lines}" --no-pager ;;
     hubitat-diag) run_as_root /usr/bin/journalctl -u 'homelab-hubitat-diagnostics-*' -n "${lines}" --no-pager ;;
+    reolink)     run_as_root /usr/bin/journalctl -u homelab-reolink-stats -n "${lines}" --no-pager ;;
     vm)          run_as_root /usr/bin/journalctl -u victoriametrics -n "${lines}" --no-pager ;;
     vl|victorialogs) run_as_root /usr/bin/journalctl -u victorialogs -n "${lines}" --no-pager ;;
     docker-logs) run_as_root /usr/bin/journalctl -u homelab-docker-logs -n "${lines}" --no-pager ;;

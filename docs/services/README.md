@@ -48,6 +48,7 @@ Complete per-service reference covering every Puppet class in `puppet-homelab`, 
 | Service | Default | Hiera Defaults | Reference |
 | :--- | :--- | :--- | :--- |
 | **Scrypted (HomeKit Secure Video Camera Bridge)** | `false` (opt-in) | [`data/services/scrypted.yaml`](../../data/services/scrypted.yaml) | [`scrypted.md`](scrypted.md) |
+| **Reolink Local API Health Poller** | `false` (opt-in) | [`data/services/reolink.yaml`](../../data/services/reolink.yaml) | [`reolink.md`](reolink.md) |
 | **Homebox (Home Inventory & Warranties)** | `false` (opt-in) | [`data/services/homebox.yaml`](../../data/services/homebox.yaml) | [`homebox.md`](homebox.md) |
 | **Wallos (Subscription Tracker)** | `false` (opt-in) | [`data/services/wallos.yaml`](../../data/services/wallos.yaml) | [`wallos.md`](wallos.md) |
 | **OpenSpeedTest (Local LAN/Wi-Fi Speedtest)** | `false` (opt-in) | [`data/services/lan_speedtest.yaml`](../../data/services/lan_speedtest.yaml) | [`lan_speedtest.md`](lan_speedtest.md) |

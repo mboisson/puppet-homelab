@@ -1,0 +1,338 @@
+<%- |
+  String[1] $config_file,
+  String[1] $textfile_path,
+| -%>
+#!/usr/bin/env python3
+"""Poll one or more Reolink Home Hubs, NVRs, or standalone cameras via their
+local HTTP/HTTPS JSON API (/cgi-bin/api.cgi) and write Prometheus textfile
+metrics atomically for node_exporter.
+
+Managed by Puppet (homelab::reolink). Uses Python stdlib only.
+
+Usage:
+  homelab-reolink-stats [--dry-run] [--target NAME]
+"""
+
+import json
+import os
+import pathlib
+import ssl
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CONFIG_PATH = pathlib.Path("<%= $config_file %>")
+TEXTFILE_PATH = pathlib.Path("<%= $textfile_path %>")
+
+
+def _escape_label(val) -> str:
+    return str(val).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+
+def atomic_write(path: pathlib.Path, content: str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def build_base_url(inst: dict) -> str:
+    scheme = "https" if inst.get("use_https") else "http"
+    host = inst["host"]
+    port = int(inst.get("port", 443 if scheme == "https" else 80))
+    return f"{scheme}://{host}:{port}/cgi-bin/api.cgi"
+
+
+def build_ssl_ctx(inst: dict):
+    if not inst.get("use_https"):
+        return None
+    if inst.get("verify_tls"):
+        return ssl.create_default_context()
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def api_post(base_url: str, payload: list, timeout: int, ssl_ctx=None, cmd: str = "", token: str = ""):
+    params = {}
+    if cmd:
+        params["cmd"] = cmd
+    if token:
+        params["token"] = token
+    url = base_url + ("?" + urllib.parse.urlencode(params) if params else "")
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout, context=ssl_ctx) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+    parsed = json.loads(raw)
+    if not isinstance(parsed, list):
+        raise ValueError(f"Unexpected Reolink API response type: {type(parsed).__name__}")
+    return parsed
+
+
+def login(base_url: str, username: str, password: str, timeout: int, ssl_ctx=None) -> str:
+    payload = [
+        {
+            "cmd": "Login",
+            "action": 0,
+            "param": {
+                "User": {
+                    "userName": username,
+                    "password": password,
+                }
+            },
+        }
+    ]
+    res = api_post(base_url, payload, timeout=timeout, ssl_ctx=ssl_ctx, cmd="Login")
+    if not res or res[0].get("code") != 0:
+        err = (res[0].get("error") if res else {}) or {}
+        raise RuntimeError(f"Login failed: {err.get('detail') or res}")
+    token = (((res[0].get("value") or {}).get("Token")) or {}).get("name")
+    if not token:
+        raise RuntimeError("Login succeeded but no Token returned")
+    return token
+
+
+def logout(base_url: str, token: str, timeout: int, ssl_ctx=None) -> None:
+    try:
+        api_post(
+            base_url,
+            [{"cmd": "Logout", "action": 0, "param": {}}],
+            timeout=min(timeout, 5),
+            ssl_ctx=ssl_ctx,
+            cmd="Logout",
+            token=token,
+        )
+    except Exception:
+        pass
+
+
+def parse_responses(name: str, dev_info: dict, hdd_list: list, channels: list) -> dict:
+    """Normalize Reolink API payloads into a structured target snapshot."""
+    result = {
+        "target": name,
+        "ok": True,
+        "error": "",
+        "ts": time.time(),
+        "hub": {
+            "model": str(dev_info.get("model") or ""),
+            "firmware": str(dev_info.get("firmVer") or ""),
+            "hardware": str(dev_info.get("hardVer") or ""),
+            "serial": str(dev_info.get("serial") or ""),
+            "channels": int(dev_info.get("channelNum") or 0),
+        },
+        "storage": [],
+        "channels": [],
+    }
+
+    for idx, hdd in enumerate(hdd_list or []):
+        if not isinstance(hdd, dict):
+            continue
+        # Reolink reports capacity & size in MB (MiB).
+        cap_mb = float(hdd.get("capacity") or 0)
+        size_mb = float(hdd.get("size") or 0)
+        cap_bytes = int(cap_mb * 1024 * 1024)
+        free_bytes = int(size_mb * 1024 * 1024)
+        used_ratio = (cap_bytes - free_bytes) / cap_bytes if cap_bytes > 0 else 0.0
+        used_ratio = max(0.0, min(1.0, used_ratio))
+        hdd_num = hdd.get("number") if hdd.get("number") is not None else idx
+        hdd_type = str(hdd.get("storageType") or hdd.get("name") or f"storage_{hdd_num}")
+        # format == 1 means formatted/healthy; unmount == 1 or error flags mean unhealthy
+        formatted = int(hdd.get("format", 1))
+        unmounted = int(hdd.get("mount", 1)) == 0
+        ok = 1 if (formatted == 1 and not unmounted and cap_bytes > 0) else 0
+        result["storage"].append(
+            {
+                "id": str(hdd_num),
+                "name": hdd_type,
+                "ok": ok,
+                "capacity_bytes": cap_bytes,
+                "free_bytes": free_bytes,
+                "used_ratio": used_ratio,
+            }
+        )
+
+    for ch in channels or []:
+        if not isinstance(ch, dict):
+            continue
+        ch_id = ch.get("channel")
+        if ch_id is None:
+            continue
+        ch_name = str(ch.get("name") or f"channel_{ch_id}")
+        online = 1 if int(ch.get("online", 0)) == 1 else 0
+        result["channels"].append(
+            {
+                "channel": str(ch_id),
+                "name": ch_name,
+                "online": online,
+                "model": str(ch.get("typeInfo") or ""),
+                "firmware": str(ch.get("firmVer") or ""),
+            }
+        )
+
+    # Standalone cameras do not always return GetChannelstatus; expose channel 0 from devInfo.
+    if not result["channels"] and dev_info.get("model"):
+        result["channels"].append(
+            {
+                "channel": "0",
+                "name": str(dev_info.get("name") or name),
+                "online": 1,
+                "model": str(dev_info.get("model") or ""),
+                "firmware": str(dev_info.get("firmVer") or ""),
+            }
+        )
+
+    return result
+
+
+def poll_instance(name: str, inst: dict) -> dict:
+    base_url = build_base_url(inst)
+    timeout = int(inst.get("timeout", 15))
+    ssl_ctx = build_ssl_ctx(inst)
+    token = ""
+    try:
+        token = login(base_url, inst["username"], inst["password"], timeout, ssl_ctx=ssl_ctx)
+        batch = [
+            {"cmd": "GetDevInfo", "action": 0, "param": {}},
+            {"cmd": "GetHddInfo", "action": 0, "param": {}},
+            {"cmd": "GetChannelstatus", "action": 0, "param": {}},
+        ]
+        responses = api_post(base_url, batch, timeout=timeout, ssl_ctx=ssl_ctx, token=token)
+        dev_info = {}
+        hdd_list = []
+        channels = []
+        for item in responses:
+            if not isinstance(item, dict) or item.get("code") != 0:
+                continue
+            cmd = item.get("cmd")
+            val = item.get("value") or {}
+            if cmd == "GetDevInfo":
+                dev_info = val.get("DevInfo") or {}
+            elif cmd == "GetHddInfo":
+                hdd_list = val.get("HddInfo") or []
+            elif cmd == "GetChannelstatus":
+                channels = val.get("status") or []
+        return parse_responses(name, dev_info, hdd_list, channels)
+    except Exception as exc:
+        return {
+            "target": name,
+            "ok": False,
+            "error": str(exc),
+            "ts": time.time(),
+            "hub": {},
+            "storage": [],
+            "channels": [],
+        }
+    finally:
+        if token:
+            logout(base_url, token, timeout, ssl_ctx=ssl_ctx)
+
+
+def render_prometheus_metrics(results: list) -> str:
+    lines = [
+        "# HELP homelab_reolink_scrape_ok Whether the latest Reolink API poll succeeded (1=ok, 0=failed).",
+        "# TYPE homelab_reolink_scrape_ok gauge",
+        "# HELP homelab_reolink_last_scrape_timestamp Unix timestamp of the latest Reolink API poll.",
+        "# TYPE homelab_reolink_last_scrape_timestamp gauge",
+        "# HELP homelab_reolink_hub_info Metadata for the polled Reolink hub, NVR, or standalone camera.",
+        "# TYPE homelab_reolink_hub_info gauge",
+        "# HELP homelab_reolink_hdd_status Storage health (1=formatted & mounted, 0=error/unmounted).",
+        "# TYPE homelab_reolink_hdd_status gauge",
+        "# HELP homelab_reolink_hdd_capacity_bytes Total storage capacity in bytes.",
+        "# TYPE homelab_reolink_hdd_capacity_bytes gauge",
+        "# HELP homelab_reolink_hdd_free_bytes Free storage space in bytes.",
+        "# TYPE homelab_reolink_hdd_free_bytes gauge",
+        "# HELP homelab_reolink_hdd_used_ratio Fraction of storage used (0..1).",
+        "# TYPE homelab_reolink_hdd_used_ratio gauge",
+        "# HELP homelab_reolink_channel_online Whether a Reolink camera channel is online (1=online, 0=offline).",
+        "# TYPE homelab_reolink_channel_online gauge",
+    ]
+    for r in results:
+        t = _escape_label(r["target"])
+        lines.append(f'homelab_reolink_scrape_ok{{target="{t}"}} {1 if r["ok"] else 0}')
+        lines.append(f'homelab_reolink_last_scrape_timestamp{{target="{t}"}} {int(r["ts"])}')
+        hub = r.get("hub") or {}
+        if r["ok"] and hub.get("model"):
+            model = _escape_label(hub.get("model", ""))
+            fw = _escape_label(hub.get("firmware", ""))
+            hw = _escape_label(hub.get("hardware", ""))
+            lines.append(f'homelab_reolink_hub_info{{target="{t}",model="{model}",firmware="{fw}",hardware="{hw}"}} 1')
+        for s in r.get("storage") or []:
+            hid = _escape_label(s["id"])
+            hname = _escape_label(s["name"])
+            labels = f'target="{t}",hdd="{hid}",name="{hname}"'
+            lines.append(f"homelab_reolink_hdd_status{{{labels}}} {s['ok']}")
+            lines.append(f"homelab_reolink_hdd_capacity_bytes{{{labels}}} {s['capacity_bytes']}")
+            lines.append(f"homelab_reolink_hdd_free_bytes{{{labels}}} {s['free_bytes']}")
+            lines.append(f"homelab_reolink_hdd_used_ratio{{{labels}}} {s['used_ratio']:.4f}")
+        for ch in r.get("channels") or []:
+            cid = _escape_label(ch["channel"])
+            cname = _escape_label(ch["name"])
+            lines.append(f'homelab_reolink_channel_online{{target="{t}",channel="{cid}",name="{cname}"}} {ch["online"]}')
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    dry_run = "--dry-run" in sys.argv[1:]
+    only_target = None
+    if "--target" in sys.argv[1:]:
+        idx = sys.argv.index("--target")
+        if idx + 1 >= len(sys.argv):
+            print("ERROR: --target requires a name", file=sys.stderr)
+            return 2
+        only_target = sys.argv[idx + 1]
+
+    if not CONFIG_PATH.exists():
+        print(f"ERROR: Config file not found: {CONFIG_PATH}", file=sys.stderr)
+        return 1
+
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    instances = cfg.get("instances") or {}
+    if only_target:
+        if only_target not in instances:
+            print(f"ERROR: Unknown Reolink instance: {only_target}", file=sys.stderr)
+            return 2
+        instances = {only_target: instances[only_target]}
+
+    results = []
+    any_failed = False
+    for name in sorted(instances.keys()):
+        res = poll_instance(name, instances[name])
+        results.append(res)
+        if not res["ok"]:
+            any_failed = True
+            print(f"WARNING: Reolink poll failed for '{name}': {res['error']}", file=sys.stderr)
+
+    prom = render_prometheus_metrics(results)
+    if dry_run:
+        sys.stdout.write(prom)
+        return 1 if any_failed else 0
+
+    atomic_write(TEXTFILE_PATH, prom, mode=0o644)
+    # Exit 0 even if a target is temporarily unreachable so Prometheus alerts
+    # (HomelabReolinkPollerFailed) handle alerting instead of double-firing HomelabSystemdUnitFailed.
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,20 @@
+<%-
+  require 'json'
+
+  resolved = (@configured_instances || {}).each_with_object({}) do |(name, cfg), acc|
+    eff_user = cfg['username'] || @default_username
+    eff_pass = cfg['password'] || @default_password
+    use_https = cfg['use_https'] == true
+    default_port = use_https ? 443 : 80
+    acc[name] = {
+      'host'       => cfg['host'],
+      'port'       => (cfg['port'] || default_port).to_i,
+      'use_https'  => use_https,
+      'verify_tls' => cfg['verify_tls'] == true,
+      'username'   => eff_user,
+      'password'   => eff_pass,
+      'timeout'    => (cfg['timeout_sec'] || @timeout_sec).to_i,
+    }
+  end
+-%>
+<%= JSON.pretty_generate({ 'instances' => resolved }) %>

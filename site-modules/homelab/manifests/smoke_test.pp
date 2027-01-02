@@ -60,6 +60,7 @@ class homelab::smoke_test (
     true    => keys($homelab::hubitat_diagnostics::active_instances).map |$name| { "homelab-hubitat-diagnostics-${name}.timer" },
     default => [],
   }
+  $t_reolink    = $homelab::reolink::active ? { true => ['homelab-reolink-stats.timer'], default => [] }
   $t_alerts     = $homelab::update_alerts::enabled ? { true => ['homelab-update-check.timer'], default => [] }
   $t_dns_report = ($homelab::dns::enabled and $homelab::dns::report_enabled) ? { true => ['homelab-dns-report.timer'], default => [] }
   $t_heartbeat  = ($homelab::monitoring::enabled and $homelab::monitoring::heartbeat_url != undef and $homelab::monitoring::heartbeat_url !~ /REPLACE_/) ? { true => ['homelab-heartbeat.timer'], default => [] }
@@ -89,7 +90,7 @@ class homelab::smoke_test (
     $u = $jcfg['unit_name'] ? { String[1] => $jcfg['unit_name'], default => "homelab-job-${jname}" }
     "${u}.timer"
   }
-  $expected_timers = ['fstrim.timer'] + $t_autodeploy + $t_hub_sync + $t_hub_export + $t_hub_diag + $t_alerts + $t_dns_report + $t_heartbeat + $t_speedtest + $t_docker_st + $t_smart_st + $t_router_st + $t_lan_watch + $t_nextcloud + $t_certbot + $t_backup + $t_auto_upd + $t_jobs
+  $expected_timers = ['fstrim.timer'] + $t_autodeploy + $t_hub_sync + $t_hub_export + $t_hub_diag + $t_reolink + $t_alerts + $t_dns_report + $t_heartbeat + $t_speedtest + $t_docker_st + $t_smart_st + $t_router_st + $t_lan_watch + $t_nextcloud + $t_certbot + $t_backup + $t_auto_upd + $t_jobs
 
   # Expected Docker containers (running vs. explicitly stopped when disabled)
   $ha_containers        = $homelab::homeassistant::instances.map |$_, $cfg| { $cfg['container_name'] }

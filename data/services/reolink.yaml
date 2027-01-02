@@ -1,0 +1,28 @@
+---
+# Reolink Home Hub / NVR / standalone camera local API health poller.
+# Opt-in (disabled by default). Supports either a single Home Hub/NVR or
+# multiple independent cameras via `instances` (deep-merged from secrets.eyaml).
+#
+# Example (single Home Hub):
+#   homelab::reolink::instances:
+#     home_hub:
+#       host: '192.0.2.140'
+#       port: 80
+#       username: 'admin'
+#       password: ~ # set encrypted in secrets.eyaml
+#
+# Example (multiple independent cameras sharing default credentials):
+#   homelab::reolink::default_username: 'admin'
+#   homelab::reolink::default_password: ~ # set encrypted in secrets.eyaml
+#   homelab::reolink::instances:
+#     front_door:
+#       host: '192.0.2.171'
+#     backyard:
+#       host: '192.0.2.172'
+#       use_https: true
+homelab::reolink::default_username: 'admin'
+homelab::reolink::default_password: ~
+homelab::reolink::interval: '2min'
+homelab::reolink::timeout_sec: 15
+homelab::reolink::storage_warn_pct: 90
+homelab::reolink::instances: {}

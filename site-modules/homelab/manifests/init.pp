@@ -43,6 +43,7 @@ class homelab (
   include homelab::victoriametrics
   include homelab::victorialogs
   include homelab::hubitat_diagnostics
+  include homelab::reolink
   include homelab::grafana
   include homelab::healthkit
   include homelab::caddy
@@ -238,6 +239,10 @@ class homelab (
 
   Class['homelab::alertmanager']
   -> Class['homelab::hubitat_diagnostics']
+  -> Class['homelab::smoke_test']
+
+  Class['homelab::base']
+  -> Class['homelab::reolink']
   -> Class['homelab::smoke_test']
 
   Class['homelab::monitoring']

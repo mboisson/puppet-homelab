@@ -212,6 +212,7 @@ class homelab::grafana (
     $alert_router_temp_celsius        = lookup('homelab::router::alert_temp_celsius', Integer[50, 105], 'first', 85)
     $alert_expected_aimesh_nodes      = lookup('homelab::router::expected_aimesh_nodes', Integer[0], 'first', 0)
     $alert_hubitat_diag_max_age_hours = lookup('homelab::hubitat_diagnostics::max_age_hours', Integer[1], 'first', 12)
+    $alert_reolink_storage_warn_pct   = lookup('homelab::reolink::storage_warn_pct', Integer[1, 99], 'first', 90)
     $local_scheme                     = $homelab::local_scheme
     $local_domain                     = $homelab::local_domain
 
@@ -228,6 +229,7 @@ class homelab::grafana (
       'dns'                   => $bb_enabled and lookup('homelab::dns::enabled', Boolean, 'first', false),
       'hubitat'               => !empty(lookup('homelab::hubitat2prom::instances', Hash, 'deep', {})),
       'hubitat_diagnostics'   => lookup('homelab::hubitat_diagnostics::enabled', Boolean, 'first', false),
+      'reolink'               => lookup('homelab::reolink::enabled', Boolean, 'first', false),
       'router'                => lookup('homelab::router::enabled', Boolean, 'first', false),
       'speedtest'             => $mon_enabled and lookup('homelab::monitoring::enable_speedtest', Boolean, 'first', false),
     }
@@ -270,6 +272,7 @@ class homelab::grafana (
       'dns'              => lookup('homelab::dns::enabled', Boolean, 'first', false),
       'logs'             => $homelab::victorialogs::enabled,
       'hubitat-health'   => $hubitat_active,
+      'reolink'          => lookup('homelab::reolink::enabled', Boolean, 'first', false),
       'apple-health'     => lookup('homelab::healthkit::enabled', Boolean, 'first', false),
     }
 

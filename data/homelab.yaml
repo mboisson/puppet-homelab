@@ -35,6 +35,9 @@ lookup_options:
   homelab::jobs::jobs:
     merge:
       strategy: deep
+  homelab::reolink::instances:
+    merge:
+      strategy: deep
   homelab::hubitat_hubs:
     merge:
       strategy: deep
@@ -86,4 +89,5 @@ homelab::nextcloud::enabled: false      # Nextcloud + PostgreSQL + Redis stack (
 homelab::hubitat2prom::enabled: false   # Hubitat Elevation Prometheus exporter(s)
 homelab::hubitat_export::enabled: false # Nightly Git export of Hubitat Elevation apps/drivers/rules
 homelab::hubitat_diagnostics::enabled: false # Periodic static & live behavioral Hubitat rule diagnostics
+homelab::reolink::enabled: false             # Reolink Home Hub/NVR/camera API health poller (metrics & alerts)
 homelab::healthkit::enabled: false      # Apple Health Auto Export ingester -> VictoriaMetrics

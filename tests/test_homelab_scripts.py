@@ -2011,5 +2011,51 @@ class TestHubitatDiagnostics(unittest.TestCase):
             self.assertEqual(r2.counts["FAIL"], 2)
 
 
+class TestReolinkStats(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load_epp_module(
+            "reolink-stats.py.epp",
+            {
+                "config_file": "/etc/homelab/reolink.json",
+                "textfile_path": "/var/lib/prometheus/node-exporter/reolink.prom",
+            },
+        )
+
+    def test_parse_home_hub_multi_channel_and_storage(self):
+        dev_info = {"model": "Home Hub", "firmVer": "v3.3.0", "hardVer": "HW1", "channelNum": 2}
+        hdd_list = [
+            {"number": 0, "storageType": "SD", "capacity": 1000, "size": 250, "format": 1, "mount": 1},
+            {"number": 1, "storageType": "HDD", "capacity": 2000, "size": 2000, "format": 0, "mount": 1},
+        ]
+        channels = [
+            {"channel": 0, "name": "Doorbell", "online": 1, "typeInfo": "Doorbell"},
+            {"channel": 1, "name": "TrackMix", "online": 0, "typeInfo": "TrackMix"},
+        ]
+        res = self.mod.parse_responses("home_hub", dev_info, hdd_list, channels)
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(res["storage"]), 2)
+        self.assertEqual(res["storage"][0]["ok"], 1)
+        self.assertAlmostEqual(res["storage"][0]["used_ratio"], 0.75, places=4)
+        self.assertEqual(res["storage"][1]["ok"], 0)
+        self.assertEqual(res["channels"][0]["online"], 1)
+        self.assertEqual(res["channels"][1]["online"], 0)
+
+        prom = self.mod.render_prometheus_metrics([res])
+        self.assertIn('homelab_reolink_scrape_ok{target="home_hub"} 1', prom)
+        self.assertIn('homelab_reolink_hdd_status{target="home_hub",hdd="0",name="SD"} 1', prom)
+        self.assertIn('homelab_reolink_hdd_status{target="home_hub",hdd="1",name="HDD"} 0', prom)
+        self.assertIn('homelab_reolink_channel_online{target="home_hub",channel="0",name="Doorbell"} 1', prom)
+        self.assertIn('homelab_reolink_channel_online{target="home_hub",channel="1",name="TrackMix"} 0', prom)
+
+    def test_parse_standalone_camera_without_channelstatus(self):
+        dev_info = {"model": "RLC-811A", "name": "Driveway", "firmVer": "v3.1.0", "hardVer": "IPC_523"}
+        res = self.mod.parse_responses("driveway", dev_info, [], [])
+        self.assertEqual(len(res["channels"]), 1)
+        self.assertEqual(res["channels"][0]["channel"], "0")
+        self.assertEqual(res["channels"][0]["name"], "Driveway")
+        self.assertEqual(res["channels"][0]["online"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

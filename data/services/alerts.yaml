@@ -382,3 +382,56 @@ homelab::grafana::alert_groups:
         severity: 'warning'
         summary: 'ISP download speed below ${threshold} Mbps'
         description: 'Latest ISP speedtest download speed dropped below the configured Mbps threshold.'
+
+  homelab-reolink:
+    interval: '2m'
+    enabled: true
+    requires_feature: 'reolink'
+    rules:
+      homelab_reolink_poller_failed:
+        enabled: true
+        title: 'HomelabReolinkPollerFailed'
+        expr: 'homelab_reolink_scrape_ok'
+        op: 'lt'
+        threshold: 1
+        window: 600
+        for: '10m'
+        severity: 'warning'
+        summary: 'Reolink API poller failing ({{ $labels.target }})'
+        description: 'homelab-reolink-stats failed to poll Reolink target {{ $labels.target }} for 10+ minutes. Inspect with: homelab logs reolink'
+
+      homelab_reolink_storage_error:
+        enabled: true
+        title: 'HomelabReolinkStorageError'
+        expr: 'homelab_reolink_hdd_status'
+        op: 'lt'
+        threshold: 1
+        window: 600
+        for: '10m'
+        severity: 'critical'
+        summary: 'Reolink storage error ({{ $labels.target }} / {{ $labels.name }})'
+        description: 'Reolink storage device {{ $labels.name }} (hdd {{ $labels.hdd }}) on {{ $labels.target }} reported unformatted, unmounted, or zero capacity.'
+
+      homelab_reolink_storage_full:
+        enabled: true
+        title: 'HomelabReolinkStorageFull'
+        expr: 'homelab_reolink_hdd_used_ratio'
+        op: 'gt'
+        threshold_var: 'reolink_storage_warn_ratio'
+        window: 600
+        for: '30m'
+        severity: 'warning'
+        summary: 'Reolink storage nearly full ({{ $labels.target }} / {{ $labels.name }})'
+        description: 'Reolink storage device {{ $labels.name }} on {{ $labels.target }} exceeded the configured usage threshold ({{ $values.B.Value }}).'
+
+      homelab_reolink_channel_offline:
+        enabled: true
+        title: 'HomelabReolinkChannelOffline'
+        expr: 'homelab_reolink_channel_online'
+        op: 'lt'
+        threshold: 1
+        window: 600
+        for: '10m'
+        severity: 'warning'
+        summary: 'Reolink camera offline ({{ $labels.target }} / {{ $labels.name }})'
+        description: 'Camera channel {{ $labels.channel }} ({{ $labels.name }}) on {{ $labels.target }} has been offline for 10+ minutes.'
