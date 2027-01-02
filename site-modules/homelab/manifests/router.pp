@@ -33,6 +33,7 @@ class homelab::router (
   String[1] $vpn_control_ssh_key_path          = '/etc/homelab/router_vpn_ssh_key',
   Optional[String[1]] $vpn_control_ssh_key_content = undef,
   Array[Enum['wgs1', 'ipsec', 'ovpn1']] $allowed_vpn_toggles = [],
+  Hash[Enum['wgs1', 'ipsec', 'ovpn1'], Enum['on', 'off']] $vpn_desired_state = {},
 ) {
   $config_dir      = '/etc/homelab'
   $config_file     = "${config_dir}/router.json"
@@ -224,7 +225,31 @@ class homelab::router (
         }),
         require => File[$config_dir],
       }
+
+      $tunnel_map = {
+        'wgs1'  => 'wireguard_wgs1',
+        'ipsec' => 'ipsec_server',
+        'ovpn1' => 'openvpn_server1',
+      }
+
+      $vpn_desired_state.each |$profile, $desired| {
+        if !($profile in $allowed_vpn_toggles) {
+          fail("homelab::router: vpn_desired_state includes '${profile}', which is not in allowed_vpn_toggles.")
+        }
+        $tunnel_name = $tunnel_map[$profile]
+        $have_other  = $desired ? { 'on' => '0', default => '1' }
+
+        exec { "router_vpn_enforce_${profile}_${desired}":
+          command  => "${vpn_bin} ${desired} ${profile}",
+          onlyif   => "/bin/grep -q '^homelab_router_scrape_success 1$' ${textfile_path} 2>/dev/null && /bin/grep -q '^homelab_router_vpn_enabled{tunnel=\"${tunnel_name}\"} ${have_other}$' ${textfile_path} 2>/dev/null",
+          provider => 'shell',
+          require  => File[$vpn_bin],
+        }
+      }
     } else {
+      if !empty($vpn_desired_state) {
+        fail('homelab::router: vpn_desired_state requires enable_vpn_control => true and matching allowed_vpn_toggles.')
+      }
       file { $vpn_bin:
         ensure => absent,
       }

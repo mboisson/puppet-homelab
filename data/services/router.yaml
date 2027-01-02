@@ -26,3 +26,4 @@ homelab::router::enable_vpn_control: false
 homelab::router::vpn_control_ssh_key_path: '/etc/homelab/router_vpn_ssh_key'
 homelab::router::vpn_control_ssh_key_content: ~
 homelab::router::allowed_vpn_toggles: []
+homelab::router::vpn_desired_state: {}
