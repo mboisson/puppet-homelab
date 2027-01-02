@@ -3099,28 +3099,26 @@
       },
       "fieldConfig": {
         "defaults": {
-          "decimals": 0,
-          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          },
           "mappings": [
             {
               "type": "value",
               "options": {
                 "0": {
-                  "text": "DOWN",
                   "color": "red",
-                  "index": 0
+                  "index": 0,
+                  "text": "DOWN"
                 },
                 "1": {
-                  "text": "UP",
                   "color": "green",
-                  "index": 1
+                  "index": 1,
+                  "text": "UP"
                 }
               }
             }
           ],
-          "color": {
-            "mode": "thresholds"
-          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -3138,10 +3136,19 @@
         "overrides": []
       },
       "options": {
+        "alignValue": "left",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
         "mergeValues": true,
+        "rowHeight": 0.85,
         "showValue": "always",
-        "alignValue": "center",
-        "rowHeight": 0.9
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
       },
       "targets": [
         {
@@ -3149,14 +3156,14 @@
             "type": "prometheus",
             "uid": "homelab-victoriametrics"
           },
-          "editorMode": "code",
           "expr": "homelab_router_vpn_up",
           "legendFormat": "{{tunnel}}",
-          "range": true,
-          "instant": false,
-          "refId": "A"
+          "refId": "A",
+          "interval": "",
+          "range": true
         }
-      ]
+      ],
+      "pluginVersion": "12.1.1"
     }
   ],
   "refresh": "1m",
