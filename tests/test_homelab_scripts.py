@@ -2085,6 +2085,10 @@ class TestLogAnomalyStats(unittest.TestCase):
             self.mod.bucket_source_target({"_SYSTEMD_UNIT": "bluetooth.service"}),
             ("journald", "bluetooth.service"),
         )
+        self.assertEqual(
+            self.mod.bucket_source_target({"_SYSTEMD_UNIT": "session-307.scope"}),
+            ("journald", "session.scope"),
+        )
         self.assertEqual(self.mod.bucket_source_target({}), ("host", "kernel"))
 
     def test_normalize_message_strips_volatile_tokens(self):

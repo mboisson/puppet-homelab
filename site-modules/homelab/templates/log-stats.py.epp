@@ -101,6 +101,8 @@ def bucket_source_target(row: dict[str, Any]) -> tuple[str, str]:
         return "router", "router"
     unit = str(row.get("_SYSTEMD_UNIT") or "").strip()
     if unit:
+        if unit.startswith("session-") and unit.endswith(".scope"):
+            return "journald", "session.scope"
         return "journald", unit
     if src:
         return src, src
