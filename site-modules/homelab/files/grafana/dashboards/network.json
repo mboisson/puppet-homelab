@@ -2940,17 +2940,20 @@
       },
       "fieldConfig": {
         "defaults": {
+          "decimals": 0,
           "mappings": [
             {
               "type": "value",
               "options": {
-                "1": {
-                  "text": "ON / UP",
-                  "color": "green"
-                },
                 "0": {
                   "text": "OFF / DOWN",
-                  "color": "semi-dark-red"
+                  "color": "semi-dark-red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "ON / UP",
+                  "color": "green",
+                  "index": 1
                 }
               }
             }
@@ -2965,7 +2968,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "tunnel"
+              "options": "Tunnel"
             },
             "properties": [
               {
@@ -2973,6 +2976,62 @@
                 "value": {
                   "type": "auto"
                 }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Live"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "DOWN",
+                        "color": "semi-dark-red",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "UP",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "NVRAM Enabled"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "DISABLED",
+                        "color": "dark-blue",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "ENABLED",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
               }
             ]
           }
@@ -3040,17 +3099,21 @@
       },
       "fieldConfig": {
         "defaults": {
+          "decimals": 0,
+          "unit": "none",
           "mappings": [
             {
               "type": "value",
               "options": {
-                "1": {
-                  "text": "UP",
-                  "color": "green"
-                },
                 "0": {
                   "text": "DOWN",
-                  "color": "red"
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green",
+                  "index": 1
                 }
               }
             }
@@ -3076,8 +3139,9 @@
       },
       "options": {
         "mergeValues": true,
-        "showValue": "auto",
-        "alignValue": "center"
+        "showValue": "always",
+        "alignValue": "center",
+        "rowHeight": 0.9
       },
       "targets": [
         {
