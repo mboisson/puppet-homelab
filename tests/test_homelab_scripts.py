@@ -2056,6 +2056,40 @@ class TestReolinkStats(unittest.TestCase):
         self.assertEqual(res["channels"][0]["name"], "Driveway")
         self.assertEqual(res["channels"][0]["online"], 1)
 
+    def test_parse_batch_responses_reports_nonzero_code_errors(self):
+        responses = [
+            {"cmd": "GetDevInfo", "code": 0, "value": {"DevInfo": {"model": "Home Hub"}}},
+            {"cmd": "GetHddInfo", "code": 1, "error": {"detail": "device busy", "rspCode": -27}},
+            {"cmd": "GetChannelstatus", "code": 0, "value": {"status": [{"channel": 0, "name": "Doorbell", "online": 1}]}},
+        ]
+        dev_info, hdd_list, channels, errors = self.mod.parse_batch_responses(responses)
+        self.assertEqual(dev_info["model"], "Home Hub")
+        self.assertEqual(hdd_list, [])
+        self.assertEqual(len(channels), 1)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("GetHddInfo failed (code=1): device busy", errors[0])
+
+    def test_poll_instance_retries_on_batch_error(self):
+        inst = {"host": "192.0.2.10", "username": "admin", "password": "pw", "timeout": 5}
+        bad = [{"cmd": "GetDevInfo", "code": 1, "error": {"detail": "busy"}}]
+        good = [
+            {"cmd": "GetDevInfo", "code": 0, "value": {"DevInfo": {"model": "Home Hub", "channelNum": 1}}},
+            {"cmd": "GetHddInfo", "code": 0, "value": {"HddInfo": []}},
+            {"cmd": "GetChannelstatus", "code": 0, "value": {"status": [{"channel": 0, "name": "Doorbell", "online": 1}]}},
+        ]
+        buf = io.StringIO()
+        with (
+            mock.patch.object(self.mod, "login", side_effect=["tok1", "tok2"]),
+            mock.patch.object(self.mod, "api_post", side_effect=[bad, good]),
+            mock.patch.object(self.mod, "logout"),
+            mock.patch.object(self.mod.time, "sleep"),
+            contextlib.redirect_stderr(buf),
+        ):
+            res = self.mod.poll_instance("home_hub", inst, max_attempts=2, retry_delay=0)
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(res["channels"]), 1)
+        self.assertIn("attempt=1/2", buf.getvalue())
+
 
 class TestLogAnomalyStats(unittest.TestCase):
     @classmethod

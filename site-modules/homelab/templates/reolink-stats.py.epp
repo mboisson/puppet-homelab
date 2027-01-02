@@ -211,47 +211,74 @@ def parse_responses(name: str, dev_info: dict, hdd_list: list, channels: list) -
     return result
 
 
-def poll_instance(name: str, inst: dict) -> dict:
+def parse_batch_responses(responses: list) -> tuple[dict, list, list, list]:
+    """Extract (dev_info, hdd_list, channels, errors) from a Reolink batch response."""
+    dev_info = {}
+    hdd_list = []
+    channels = []
+    errors = []
+    for item in responses:
+        if not isinstance(item, dict):
+            errors.append(f"non-dict response item: {item!r}")
+            continue
+        cmd = item.get("cmd") or "unknown"
+        code = item.get("code")
+        if code != 0:
+            err = item.get("error") or {}
+            detail = err.get("detail") or err.get("rspCode") or item
+            errors.append(f"{cmd} failed (code={code}): {detail}")
+            continue
+        val = item.get("value") or {}
+        if cmd == "GetDevInfo":
+            dev_info = val.get("DevInfo") or {}
+        elif cmd == "GetHddInfo":
+            hdd_list = val.get("HddInfo") or []
+        elif cmd == "GetChannelstatus":
+            channels = val.get("status") or []
+    return dev_info, hdd_list, channels, errors
+
+
+def poll_instance(name: str, inst: dict, max_attempts: int = 2, retry_delay: float = 2.0) -> dict:
     base_url = build_base_url(inst)
     timeout = int(inst.get("timeout", 15))
     ssl_ctx = build_ssl_ctx(inst)
-    token = ""
-    try:
-        token = login(base_url, inst["username"], inst["password"], timeout, ssl_ctx=ssl_ctx)
-        batch = [
-            {"cmd": "GetDevInfo", "action": 0, "param": {}},
-            {"cmd": "GetHddInfo", "action": 0, "param": {}},
-            {"cmd": "GetChannelstatus", "action": 0, "param": {}},
-        ]
-        responses = api_post(base_url, batch, timeout=timeout, ssl_ctx=ssl_ctx, token=token)
-        dev_info = {}
-        hdd_list = []
-        channels = []
-        for item in responses:
-            if not isinstance(item, dict) or item.get("code") != 0:
-                continue
-            cmd = item.get("cmd")
-            val = item.get("value") or {}
-            if cmd == "GetDevInfo":
-                dev_info = val.get("DevInfo") or {}
-            elif cmd == "GetHddInfo":
-                hdd_list = val.get("HddInfo") or []
-            elif cmd == "GetChannelstatus":
-                channels = val.get("status") or []
-        return parse_responses(name, dev_info, hdd_list, channels)
-    except Exception as exc:
-        return {
-            "target": name,
-            "ok": False,
-            "error": str(exc),
-            "ts": time.time(),
-            "hub": {},
-            "storage": [],
-            "channels": [],
-        }
-    finally:
-        if token:
-            logout(base_url, token, timeout, ssl_ctx=ssl_ctx)
+    last_error = ""
+    for attempt in range(1, max_attempts + 1):
+        token = ""
+        try:
+            token = login(base_url, inst["username"], inst["password"], timeout, ssl_ctx=ssl_ctx)
+            batch = [
+                {"cmd": "GetDevInfo", "action": 0, "param": {}},
+                {"cmd": "GetHddInfo", "action": 0, "param": {}},
+                {"cmd": "GetChannelstatus", "action": 0, "param": {}},
+            ]
+            responses = api_post(base_url, batch, timeout=timeout, ssl_ctx=ssl_ctx, token=token)
+            dev_info, hdd_list, channels, errors = parse_batch_responses(responses)
+            if errors:
+                raise RuntimeError("; ".join(errors))
+            if not dev_info:
+                raise RuntimeError("GetDevInfo returned empty DevInfo")
+            return parse_responses(name, dev_info, hdd_list, channels)
+        except Exception as exc:
+            last_error = str(exc)
+            print(
+                f"reolink poll failed target={name} attempt={attempt}/{max_attempts}: {last_error}",
+                file=sys.stderr,
+            )
+            if attempt < max_attempts:
+                time.sleep(retry_delay)
+        finally:
+            if token:
+                logout(base_url, token, timeout, ssl_ctx=ssl_ctx)
+    return {
+        "target": name,
+        "ok": False,
+        "error": last_error,
+        "ts": time.time(),
+        "hub": {},
+        "storage": [],
+        "channels": [],
+    }
 
 
 def render_prometheus_metrics(results: list) -> str:
