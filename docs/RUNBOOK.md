@@ -76,6 +76,8 @@ Managed by `homelab::base` at `/usr/local/bin/homelab` (automatically invokes `s
 | `HomelabRouterTempHigh` | Warning | ASUS RT-BE92U CPU temperature >85°C for 5m | Check router ventilation/airflow and load via `homelab logs router 50` or `http://routeur.home.arpa`. |
 | `HomelabRouterRebooted` | Warning | ASUS RT-BE92U uptime dropped below 10m | Confirm whether a planned firmware update/reboot happened or check router syslog for crashes/power dips. |
 | `HomelabRouterOpenVpnDown` | Critical | ASUS router OpenVPN server (`tun21`, Secondary bridge) down for 5m | Open `http://routeur.home.arpa` → VPN → VPN Server → OpenVPN and inspect server status/logs. |
+| `HomelabRouterPptpEnabled` | Warning | ASUS router reported insecure PPTP VPN server enabled (`pptpd_enable=1`) | Open `http://routeur.home.arpa` → VPN → VPN Server → PPTP and disable it immediately (PPTP is cryptographically weak). |
+| `HomelabRouterVpnClientsChanged` | Info | Active connected VPN client count changed on a router tunnel in the last 10m (disabled by default) | Check Network dashboard (`Clients VPN connectés` / `Utilisateurs VPN connectés`) to verify the connection/disconnection was expected. |
 | `HomelabRouterAiMeshNodeDown` | Warning | One or more ASUS RP-AX58 AiMesh access points dropped offline (<2 online) | Check AiMesh node power/ethernet backhaul and status at `http://routeur.home.arpa` → AiMesh. |
 | `HomelabHubitatZigbeeOffline` | Critical | Hubitat hub reported Zigbee radio offline (`0`) | Open `http://hubitat.home.arpa` → Settings → Zigbee Details (check hub power/heat; reboot hub if radio stalled). |
 | `HomelabHubitatCpuHigh` | Warning | Hubitat 5-min load >2.0 for 15m | Open Hubitat → Logs → App Stats / Device Stats to spot a runaway app or chatty sensor. |
@@ -87,6 +89,13 @@ Managed by `homelab::base` at `/usr/local/bin/homelab` (automatically invokes `s
 | `HomelabReolinkPollerFailed` | Warning | `homelab-reolink-stats` failed to poll a Reolink hub/NVR/camera for 10m | Run `homelab logs reolink 80` and verify IP, port, and API credentials in `secrets.eyaml`. |
 | `HomelabReolinkStorageError` | Critical | Reolink SD/HDD reported unformatted, unmounted, or zero capacity | Check storage status in the Reolink app; reformat or replace the failing drive/card. |
 | `HomelabReolinkChannelOffline` | Warning | A Reolink camera channel reported offline for 10m | Check camera power/Wi-Fi signal and Reolink Home Hub status (`homelab logs scrypted`). |
+| `HomelabLogVolumeSpike` | Warning | Rolling 1h log volume exceeded 500 lines/h and 3× the 7d baseline for 15m | Inspect the listed `source`/`target` in VictoriaLogs (`https://logs.home.arpa`) and the Logs dashboard (`Anomalies de logs & Sécurité`). |
+| `HomelabLogErrorBurst` | Warning | Rolling 1h error log count exceeded 20/h and 3× the 7d baseline for 10m | Filter `level:="error"` for the listed `source`/`target` in VictoriaLogs and check recent changes or restarts. |
+| `HomelabHubitatEmitterRunaway` | Warning | A single Hubitat app/device emitted >1,000 log lines/h for 15m | Open the listed device/app on Hubitat and disable `descriptionText` / debug logging or adjust its reporting threshold. |
+| `HomelabLogNewErrorSignature` | Warning | Recurring normalized error pattern appeared in the last 1h that was absent from the prior 24h | Run `journalctl -u homelab-log-stats -n 50` to inspect the normalized sample message(s), then drill into VictoriaLogs. |
+| `HomelabAuthFailureBurst` | Warning | More than 10 failed login/auth attempts in 1h on `ssh` or `router` | Inspect `journalctl -u ssh -n 50` or router syslog in VictoriaLogs; block offending IPs if unexpected. |
+| `HomelabUfwBlockSpike` | Warning | More than 30 non-multicast `[UFW BLOCK]` packets in 1h (excludes `ff02::`/SSDP/mDNS) | Check `homelab_ufw_block_distinct_srcs_1h` and filter `SYSLOG_IDENTIFIER:="kernel" "[UFW BLOCK]"` in VictoriaLogs. |
+| `HomelabCaddyAuthErrorBurst` | Warning | Caddy logged more than 30 HTTP `401`/`403`/`429` responses in 1h | Inspect `journalctl -u caddy -n 50` / VictoriaLogs for misconfigured clients or external/LAN scanning. |
 
 ### Push-Based Host, Security & Update Alerts
 
