@@ -413,7 +413,7 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "mappings": [
             {
@@ -464,7 +464,7 @@
         },
         "mergeValues": true,
         "rowHeight": 0.85,
-        "showValue": "auto",
+        "showValue": "always",
         "tooltip": {
           "mode": "single",
           "sort": "none"
@@ -478,7 +478,9 @@
           },
           "expr": "homelab_reolink_scrape_ok{target=~\"$target\"}",
           "legendFormat": "{{target}} (API)",
-          "refId": "A"
+          "refId": "A",
+          "interval": "",
+          "range": true
         },
         {
           "datasource": {
@@ -487,11 +489,14 @@
           },
           "expr": "homelab_reolink_channel_online{name!~\"channel_[0-9]+\", target=~\"$target\"}",
           "legendFormat": "{{target}} — {{name}} (ch {{channel}})",
-          "refId": "B"
+          "refId": "B",
+          "interval": "",
+          "range": true
         }
       ],
       "title": "API & Camera Channel Availability",
-      "type": "state-timeline"
+      "type": "state-timeline",
+      "pluginVersion": "12.1.1"
     },
     {
       "datasource": {
