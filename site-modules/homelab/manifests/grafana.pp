@@ -231,6 +231,7 @@ class homelab::grafana (
       'reolink'               => lookup('homelab::reolink::enabled', Boolean, 'first', false),
       'router'                => lookup('homelab::router::enabled', Boolean, 'first', false),
       'speedtest'             => $mon_enabled and lookup('homelab::monitoring::enable_speedtest', Boolean, 'first', false),
+      'victorialogs_anomaly'  => lookup('homelab::victorialogs::enabled', Boolean, 'first', false) and lookup('homelab::victorialogs::enable_anomaly_stats', Boolean, 'first', true),
     }
 
     $effective_alert_rules_folder = $alert_rules_folder ? {

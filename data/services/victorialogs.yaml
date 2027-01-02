@@ -18,4 +18,8 @@ homelab::victorialogs::syslog_bind_addr: '0.0.0.0'
 homelab::victorialogs::syslog_port: 1514
 homelab::victorialogs::enable_hubitat_logs: false
 homelab::victorialogs::hubitat_instances: {}
+homelab::victorialogs::enable_anomaly_stats: true
+homelab::victorialogs::anomaly_stats_interval: '5min'
+homelab::victorialogs::anomaly_emitter_floor: 300
+homelab::victorialogs::anomaly_signature_min_hits: 3
 homelab::victorialogs::allowed_cidrs: []

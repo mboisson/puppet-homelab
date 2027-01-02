@@ -2057,5 +2057,162 @@ class TestReolinkStats(unittest.TestCase):
         self.assertEqual(res["channels"][0]["online"], 1)
 
 
+class TestLogAnomalyStats(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load_epp_module(
+            "log-stats.py.epp",
+            replacements={
+                "<%= $emitter_floor %>": "300",
+                "<%= $signature_min_hits %>": "3",
+            },
+        )
+
+    def test_bucket_source_target(self):
+        self.assertEqual(
+            self.mod.bucket_source_target({"source": "hubitat", "hub": "maxime"}),
+            ("hubitat", "maxime"),
+        )
+        self.assertEqual(
+            self.mod.bucket_source_target({"source": "docker", "container": "scrypted"}),
+            ("docker", "scrypted"),
+        )
+        self.assertEqual(
+            self.mod.bucket_source_target({"source": "router", "app_name": "acsd"}),
+            ("router", "router"),
+        )
+        self.assertEqual(
+            self.mod.bucket_source_target({"_SYSTEMD_UNIT": "bluetooth.service"}),
+            ("journald", "bluetooth.service"),
+        )
+        self.assertEqual(self.mod.bucket_source_target({}), ("host", "kernel"))
+
+    def test_normalize_message_strips_volatile_tokens(self):
+        a = self.mod.normalize_message(
+            "2027-01-01 23:15:43.039-05:00 ERROR [ef_ble - 10:91:**:**:**] "
+            "Failed to connect to 192.168.6.50 id 0x1a2b uuid 33eea86d-86ea-4ffd-9232-8dc9cef3a698 after 4 attempts"
+        )
+        b = self.mod.normalize_message(
+            "2027-01-02 04:00:01.100Z ERROR [ef_ble - 10:91:**:**:**] "
+            "Failed to connect to 192.168.6.99 id 0xffff uuid 0d2a33f1-6bb2-4852-a17b-e0f37271cd83 after 7 attempts"
+        )
+        self.assertEqual(a, b)
+        self.assertIn("<ts>", a)
+        self.assertIn("<mac>", a)
+        self.assertIn("<ip>", a)
+        self.assertIn("<hex>", a)
+        self.assertIn("<uuid>", a)
+        self.assertIn("<n>", a)
+
+    def test_find_new_error_signatures(self):
+        baseline = [
+            {
+                "source": "docker",
+                "container": "homeassistant",
+                "_msg": "2027-01-01 10:00:00 ERROR known failure 1",
+                "hits": "10",
+            },
+        ]
+        recent = [
+            {
+                "source": "docker",
+                "container": "homeassistant",
+                "_msg": "2027-01-01 23:00:00 ERROR known failure 99",
+                "hits": "5",
+            },
+            {
+                "source": "docker",
+                "container": "scrypted",
+                "_msg": "listen loop connection failed status 502",
+                "hits": "4",
+            },
+            {
+                "source": "hubitat",
+                "hub": "maxime",
+                "app_name": "Frigo",
+                "_msg": "one-off transient timeout",
+                "hits": "2",
+            },
+        ]
+        sig_counts, sig_hits, samples = self.mod.find_new_error_signatures(
+            recent, baseline, min_hits=3
+        )
+        self.assertEqual(sig_counts, {("docker", "scrypted"): 1})
+        self.assertEqual(sig_hits, {("docker", "scrypted"): 4})
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(samples[0]["target"], "scrypted")
+
+    def test_render_prometheus_metrics_escapes_labels(self):
+        prom = self.mod.render_prometheus_metrics(
+            ok=True,
+            timestamp=1700000000.5,
+            total_lines={("hubitat", "maxime"): 12359},
+            error_lines={("docker", "scrypted"): 359},
+            warn_lines={("router", "router"): 8},
+            hubitat_emitters=[
+                {
+                    "hub": "maxime",
+                    "entity_id": "613",
+                    "app_name": 'Anker "F3800" Plus',
+                    "hits": "3414",
+                }
+            ],
+            new_sig_counts={("docker", "scrypted"): 1},
+            new_sig_hits={("docker", "scrypted"): 359},
+        )
+        self.assertIn("homelab_log_stats_scrape_ok 1", prom)
+        self.assertIn('homelab_log_lines_1h{source="hubitat",target="maxime"} 12359', prom)
+        self.assertIn('homelab_log_errors_1h{source="docker",target="scrypted"} 359', prom)
+        self.assertIn('homelab_log_warns_1h{source="router",target="router"} 8', prom)
+        self.assertIn(
+            'homelab_hubitat_emitter_lines_1h{app_name="Anker \\"F3800\\" Plus",entity_id="613",hub="maxime"} 3414',
+            prom,
+        )
+        self.assertIn('homelab_log_new_error_signatures_1h{source="docker",target="scrypted"} 1', prom)
+        self.assertIn('homelab_log_new_error_hits_1h{source="docker",target="scrypted"} 359', prom)
+
+    def test_parse_ufw_blocks_filters_multicast_noise(self):
+        rows = [
+            {"_msg": "[UFW BLOCK] IN=enp2s0 SRC=fe80::1 DST=ff02::c PROTO=UDP DPT=1900"},
+            {"_msg": "[UFW BLOCK] IN=enp2s0 SRC=192.168.6.5 DST=224.0.0.251 PROTO=UDP DPT=5353"},
+            {"_msg": "[UFW BLOCK] IN=enp2s0 SRC=203.0.113.10 DST=192.168.6.2 PROTO=TCP DPT=22"},
+            {"_msg": "[UFW BLOCK] IN=enp2s0 SRC=203.0.113.10 DST=192.168.6.2 PROTO=TCP DPT=443"},
+            {"_msg": "[UFW BLOCK] IN=enp2s0 SRC=198.51.100.7 DST=192.168.6.2 PROTO=TCP DPT=8080"},
+        ]
+        total, distinct_srcs = self.mod.parse_ufw_blocks(rows)
+        self.assertEqual(total, 3)
+        self.assertEqual(distinct_srcs, 2)
+
+    def test_count_caddy_auth_errors(self):
+        rows = [
+            {"_msg": '{"msg":"handled request","status":401}'},
+            {"_msg": '{"msg":"handled request","status": 403}'},
+            {"_msg": '{"msg":"handled request","status":200}'},
+            {"status": 429, "_msg": "rate limited"},
+        ]
+        self.assertEqual(self.mod.count_caddy_auth_errors(rows), 3)
+
+    def test_render_prometheus_metrics_includes_security_counters(self):
+        prom = self.mod.render_prometheus_metrics(
+            ok=True,
+            timestamp=1700000000.0,
+            total_lines={},
+            error_lines={},
+            warn_lines={},
+            hubitat_emitters=[],
+            new_sig_counts={},
+            new_sig_hits={},
+            auth_failures={"ssh": 12, "router": 0},
+            ufw_blocks=42,
+            ufw_distinct_srcs=5,
+            caddy_auth_errors=31,
+        )
+        self.assertIn('homelab_auth_failures_1h{service="router"} 0', prom)
+        self.assertIn('homelab_auth_failures_1h{service="ssh"} 12', prom)
+        self.assertIn("homelab_ufw_blocks_1h 42", prom)
+        self.assertIn("homelab_ufw_block_distinct_srcs_1h 5", prom)
+        self.assertIn("homelab_caddy_auth_errors_1h 31", prom)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,432 @@
+<%- |
+  String[1] $query_url,
+  String[1] $textfile_path,
+  Integer[1] $emitter_floor,
+  Integer[1] $signature_min_hits,
+| -%>
+#!/usr/bin/env python3
+"""Query VictoriaLogs and export bounded log-volume & anomaly textfile metrics.
+
+Managed by Puppet (homelab::victorialogs).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any
+
+QUERY_URL = "<%= $query_url %>"
+TEXTFILE_PATH = "<%= $textfile_path %>"
+EMITTER_FLOOR = <%= $emitter_floor %>
+SIGNATURE_MIN_HITS = <%= $signature_min_hits %>
+REQUEST_TIMEOUT_SEC = 20
+
+RE_ISO_TS = re.compile(r"\d{4}-\d{2}-\d{2}[tT ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[zZ]|[+-]\d{2}:?\d{2})?")
+RE_SYSLOG_TS = re.compile(r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\b", re.I)
+RE_UUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+RE_MAC = re.compile(r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b")
+RE_MAC_MASKED = re.compile(r"\b[0-9a-fA-F]{2}:[0-9a-fA-F]{2}:\*\*:\*\*:\*\*(?::\*\*)?(?!\w)")
+RE_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+RE_HEX = re.compile(r"\b0x[0-9a-fA-F]+\b")
+RE_NUM = re.compile(r"\b\d+(?:\.\d+)?\b")
+RE_WS = re.compile(r"\s+")
+RE_UFW_SRC = re.compile(r"\bSRC=([^\s]+)")
+RE_UFW_DST = re.compile(r"\bDST=([^\s]+)")
+RE_UFW_DPT = re.compile(r"\bDPT=(\d+)")
+RE_CADDY_STATUS = re.compile(r'"status"\s*:\s*(401|403|429)\b')
+
+
+def parse_ufw_blocks(rows: list[dict[str, Any]]) -> tuple[int, int]:
+    """Count non-multicast UFW blocks and distinct source IPs.
+
+    Ignores routine LAN IPv6 link-local multicast noise (ff02:: / SSDP 1900 / mDNS 5353).
+    """
+    total = 0
+    srcs: set[str] = set()
+    for row in rows:
+        msg = str(row.get("_msg") or "")
+        dst_m = RE_UFW_DST.search(msg)
+        dpt_m = RE_UFW_DPT.search(msg)
+        if dst_m and dst_m.group(1).lower().startswith("ff02:"):
+            continue
+        if dpt_m and dpt_m.group(1) in {"1900", "5353"}:
+            continue
+        total += 1
+        src_m = RE_UFW_SRC.search(msg)
+        if src_m:
+            srcs.add(src_m.group(1))
+    return total, len(srcs)
+
+
+def count_caddy_auth_errors(rows: list[dict[str, Any]]) -> int:
+    """Count HTTP 401/403/429 responses in Caddy structured access logs."""
+    count = 0
+    for row in rows:
+        status = row.get("status")
+        if status in (401, 403, 429, "401", "403", "429"):
+            count += 1
+            continue
+        if RE_CADDY_STATUS.search(str(row.get("_msg") or "")):
+            count += 1
+    return count
+
+
+def prom_escape(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+
+def format_labels(labels: dict[str, str]) -> str:
+    parts = [f'{k}="{prom_escape(str(v))}"' for k, v in sorted(labels.items())]
+    return "{" + ",".join(parts) + "}" if parts else ""
+
+
+def bucket_source_target(row: dict[str, Any]) -> tuple[str, str]:
+    """Map a VictoriaLogs row/stats bucket into a low-cardinality (source, target) pair."""
+    src = str(row.get("source") or "").strip()
+    if src == "hubitat":
+        return "hubitat", str(row.get("hub") or "default").strip() or "default"
+    if src == "docker":
+        return "docker", str(row.get("container") or "unknown").strip() or "unknown"
+    if src == "router":
+        return "router", "router"
+    unit = str(row.get("_SYSTEMD_UNIT") or "").strip()
+    if unit:
+        return "journald", unit
+    if src:
+        return src, src
+    return "host", "kernel"
+
+
+def normalize_message(msg: str) -> str:
+    """Strip volatile tokens from a log message to form a stable error signature."""
+    text = msg.strip().lower()
+    text = RE_ISO_TS.sub("<ts>", text)
+    text = RE_SYSLOG_TS.sub("<ts>", text)
+    text = RE_UUID.sub("<uuid>", text)
+    text = RE_MAC_MASKED.sub("<mac>", text)
+    text = RE_MAC.sub("<mac>", text)
+    text = RE_IPV4.sub("<ip>", text)
+    text = RE_HEX.sub("<hex>", text)
+    text = RE_NUM.sub("<n>", text)
+    text = RE_WS.sub(" ", text)
+    return text[:200]
+
+
+def signature_key(source: str, target: str, app_name: str, msg: str) -> str:
+    norm = f"{source}|{target}|{app_name.strip().lower()}|{normalize_message(msg)}"
+    return hashlib.sha1(norm.encode("utf-8")).hexdigest()[:16]
+
+
+def vl_query(query: str, timeout: int = REQUEST_TIMEOUT_SEC) -> list[dict[str, Any]]:
+    params = urllib.parse.urlencode({"query": query})
+    url = f"{QUERY_URL.rstrip('/')}/select/logsql/query?{params}"
+    req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+    rows: list[dict[str, Any]] = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        rows.append(json.loads(line))
+    return rows
+
+
+def aggregate_by_source_target(rows: list[dict[str, Any]]) -> dict[tuple[str, str], int]:
+    totals: dict[tuple[str, str], int] = {}
+    for row in rows:
+        key = bucket_source_target(row)
+        hits = int(row.get("hits", 0))
+        totals[key] = totals.get(key, 0) + hits
+    return totals
+
+
+def find_new_error_signatures(
+    recent_rows: list[dict[str, Any]],
+    baseline_rows: list[dict[str, Any]],
+    min_hits: int = SIGNATURE_MIN_HITS,
+) -> tuple[dict[tuple[str, str], int], dict[tuple[str, str], int], list[dict[str, Any]]]:
+    """Identify normalized error signatures appearing >= min_hits in recent_rows
+    that were absent in baseline_rows.
+
+    Returns (sig_counts_by_bucket, total_hits_by_bucket, samples).
+    """
+    baseline_sigs: set[str] = set()
+    for row in baseline_rows:
+        source, target = bucket_source_target(row)
+        app_name = str(row.get("app_name") or "")
+        msg = str(row.get("_msg") or "")
+        if not msg:
+            continue
+        baseline_sigs.add(signature_key(source, target, app_name, msg))
+
+    recent_grouped: dict[str, dict[str, Any]] = {}
+    for row in recent_rows:
+        source, target = bucket_source_target(row)
+        app_name = str(row.get("app_name") or "")
+        msg = str(row.get("_msg") or "")
+        if not msg:
+            continue
+        hits = int(row.get("hits", 1))
+        sig = signature_key(source, target, app_name, msg)
+        if sig in baseline_sigs:
+            continue
+        entry = recent_grouped.get(sig)
+        if entry is None:
+            recent_grouped[sig] = {
+                "sig": sig,
+                "source": source,
+                "target": target,
+                "app_name": app_name,
+                "hits": hits,
+                "sample": normalize_message(msg),
+            }
+        else:
+            entry["hits"] += hits
+
+    sig_counts: dict[tuple[str, str], int] = {}
+    hit_totals: dict[tuple[str, str], int] = {}
+    samples: list[dict[str, Any]] = []
+    for entry in recent_grouped.values():
+        if entry["hits"] < min_hits:
+            continue
+        bucket = (entry["source"], entry["target"])
+        sig_counts[bucket] = sig_counts.get(bucket, 0) + 1
+        hit_totals[bucket] = hit_totals.get(bucket, 0) + entry["hits"]
+        samples.append(entry)
+
+    samples.sort(key=lambda e: e["hits"], reverse=True)
+    return sig_counts, hit_totals, samples
+
+
+def render_prometheus_metrics(
+    *,
+    ok: bool,
+    timestamp: float,
+    total_lines: dict[tuple[str, str], int],
+    error_lines: dict[tuple[str, str], int],
+    warn_lines: dict[tuple[str, str], int],
+    hubitat_emitters: list[dict[str, Any]],
+    new_sig_counts: dict[tuple[str, str], int],
+    new_sig_hits: dict[tuple[str, str], int],
+    auth_failures: dict[str, int] | None = None,
+    ufw_blocks: int = 0,
+    ufw_distinct_srcs: int = 0,
+    caddy_auth_errors: int = 0,
+) -> str:
+    lines: list[str] = [
+        "# HELP homelab_log_stats_scrape_ok 1 if the latest VictoriaLogs anomaly query succeeded, 0 otherwise.",
+        "# TYPE homelab_log_stats_scrape_ok gauge",
+        f"homelab_log_stats_scrape_ok {1 if ok else 0}",
+        "# HELP homelab_log_stats_scrape_timestamp_seconds Unix timestamp of the latest log-stats collection.",
+        "# TYPE homelab_log_stats_scrape_timestamp_seconds gauge",
+        f"homelab_log_stats_scrape_timestamp_seconds {int(timestamp)}",
+    ]
+
+    if not ok:
+        return "\n".join(lines) + "\n"
+
+    lines.extend([
+        "# HELP homelab_log_lines_1h Rolling 1-hour total log lines grouped by source and target.",
+        "# TYPE homelab_log_lines_1h gauge",
+    ])
+    for (source, target), hits in sorted(total_lines.items()):
+        lines.append(f"homelab_log_lines_1h{format_labels({'source': source, 'target': target})} {hits}")
+
+    lines.extend([
+        "# HELP homelab_log_errors_1h Rolling 1-hour error/crit/emerg log lines grouped by source and target.",
+        "# TYPE homelab_log_errors_1h gauge",
+    ])
+    for (source, target), hits in sorted(error_lines.items()):
+        lines.append(f"homelab_log_errors_1h{format_labels({'source': source, 'target': target})} {hits}")
+
+    lines.extend([
+        "# HELP homelab_log_warns_1h Rolling 1-hour warning log lines grouped by source and target.",
+        "# TYPE homelab_log_warns_1h gauge",
+    ])
+    for (source, target), hits in sorted(warn_lines.items()):
+        lines.append(f"homelab_log_warns_1h{format_labels({'source': source, 'target': target})} {hits}")
+
+    lines.extend([
+        "# HELP homelab_hubitat_emitter_lines_1h Rolling 1-hour log lines for high-volume Hubitat apps/devices.",
+        "# TYPE homelab_hubitat_emitter_lines_1h gauge",
+    ])
+    for row in hubitat_emitters:
+        labels = {
+            "hub": str(row.get("hub") or "default"),
+            "entity_id": str(row.get("entity_id") or ""),
+            "app_name": str(row.get("app_name") or "unknown"),
+        }
+        lines.append(f"homelab_hubitat_emitter_lines_1h{format_labels(labels)} {int(row['hits'])}")
+
+    lines.extend([
+        "# HELP homelab_log_new_error_signatures_1h Count of recurring error signatures in the last 1h absent from the prior 24h.",
+        "# TYPE homelab_log_new_error_signatures_1h gauge",
+    ])
+    for (source, target), count in sorted(new_sig_counts.items()):
+        lines.append(f"homelab_log_new_error_signatures_1h{format_labels({'source': source, 'target': target})} {count}")
+
+    lines.extend([
+        "# HELP homelab_log_new_error_hits_1h Total log lines matching new recurring error signatures in the last 1h.",
+        "# TYPE homelab_log_new_error_hits_1h gauge",
+    ])
+    for (source, target), hits in sorted(new_sig_hits.items()):
+        lines.append(f"homelab_log_new_error_hits_1h{format_labels({'source': source, 'target': target})} {hits}")
+
+    lines.extend([
+        "# HELP homelab_auth_failures_1h Rolling 1-hour authentication failure log lines by service.",
+        "# TYPE homelab_auth_failures_1h gauge",
+    ])
+    for service, count in sorted((auth_failures or {"ssh": 0, "router": 0}).items()):
+        lines.append(f"homelab_auth_failures_1h{format_labels({'service': service})} {count}")
+
+    lines.extend([
+        "# HELP homelab_ufw_blocks_1h Rolling 1-hour non-multicast UFW blocked packet log lines.",
+        "# TYPE homelab_ufw_blocks_1h gauge",
+        f"homelab_ufw_blocks_1h {ufw_blocks}",
+        "# HELP homelab_ufw_block_distinct_srcs_1h Distinct source IPs in non-multicast UFW blocks over the last 1h.",
+        "# TYPE homelab_ufw_block_distinct_srcs_1h gauge",
+        f"homelab_ufw_block_distinct_srcs_1h {ufw_distinct_srcs}",
+        "# HELP homelab_caddy_auth_errors_1h Rolling 1-hour HTTP 401/403/429 log lines from Caddy.",
+        "# TYPE homelab_caddy_auth_errors_1h gauge",
+        f"homelab_caddy_auth_errors_1h {caddy_auth_errors}",
+    ])
+
+    return "\n".join(lines) + "\n"
+
+
+def write_atomic(path: str, content: str) -> None:
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".log-stats.", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def main() -> int:
+    now = dt.datetime.now(dt.timezone.utc)
+    t_1h_ago = (now - dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    t_25h_ago = (now - dt.timedelta(hours=25)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    t_now = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    try:
+        total_rows = vl_query(
+            "_time:1h | stats by (source, hub, container, _SYSTEMD_UNIT) count() as hits"
+        )
+        error_rows = vl_query(
+            '_time:1h (level:="error" OR level:="err" OR level:="crit" OR level:="emerg") '
+            "| stats by (source, hub, container, _SYSTEMD_UNIT) count() as hits"
+        )
+        warn_rows = vl_query(
+            '_time:1h (level:="warn" OR level:="warning") '
+            "| stats by (source, hub, container, _SYSTEMD_UNIT) count() as hits"
+        )
+        emitter_rows_raw = vl_query(
+            'source:="hubitat" _time:1h '
+            "| stats by (hub, entity_id, app_name) count() as hits "
+            "| sort by (hits desc) | limit 50"
+        )
+        hubitat_emitters = [r for r in emitter_rows_raw if int(r.get("hits", 0)) >= EMITTER_FLOOR]
+
+        recent_err_sigs = vl_query(
+            f'_time:[{t_1h_ago}, {t_now}] (level:="error" OR level:="err" OR level:="crit" OR level:="emerg") '
+            "| stats by (source, hub, container, _SYSTEMD_UNIT, app_name, _msg) count() as hits "
+            "| sort by (hits desc) | limit 500"
+        )
+        baseline_err_sigs = vl_query(
+            f'_time:[{t_25h_ago}, {t_1h_ago}] (level:="error" OR level:="err" OR level:="crit" OR level:="emerg") '
+            "| stats by (source, hub, container, _SYSTEMD_UNIT, app_name, _msg) count() as hits "
+            "| limit 2000"
+        )
+        new_sig_counts, new_sig_hits, samples = find_new_error_signatures(
+            recent_err_sigs, baseline_err_sigs, min_hits=SIGNATURE_MIN_HITS
+        )
+
+        ssh_auth_rows = vl_query(
+            '_SYSTEMD_UNIT:="ssh.service" _time:1h '
+            '("Failed password" OR "Invalid user" OR "authentication failure" '
+            'OR "Disconnected from invalid user" OR "Connection closed by authenticating user" '
+            'OR "maximum authentication attempts") '
+            "| stats count() as hits"
+        )
+        router_auth_rows = vl_query(
+            'source:="router" _time:1h '
+            '("Bad password" OR "Login attempt for nonexistent user" '
+            'OR "Exit before auth" OR "login failed" OR "auth failed") '
+            "| stats count() as hits"
+        )
+        auth_failures = {
+            "ssh": sum(int(r.get("hits", 0)) for r in ssh_auth_rows),
+            "router": sum(int(r.get("hits", 0)) for r in router_auth_rows),
+        }
+
+        ufw_rows = vl_query(
+            'SYSLOG_IDENTIFIER:="kernel" "[UFW BLOCK]" _time:1h | limit 1000'
+        )
+        ufw_blocks, ufw_distinct_srcs = parse_ufw_blocks(ufw_rows)
+
+        caddy_rows = vl_query(
+            '_SYSTEMD_UNIT:="caddy.service" _time:1h ("401" OR "403" OR "429") | limit 1000'
+        )
+        caddy_auth_errors = count_caddy_auth_errors(caddy_rows)
+
+        for sample in samples[:10]:
+            app_part = f" app={sample['app_name']}" if sample["app_name"] else ""
+            print(
+                f"new_error_signature source={sample['source']} target={sample['target']}"
+                f"{app_part} hits_1h={sample['hits']} sig={sample['sig']} msg={sample['sample']!r}"
+            )
+
+        prom = render_prometheus_metrics(
+            ok=True,
+            timestamp=time.time(),
+            total_lines=aggregate_by_source_target(total_rows),
+            error_lines=aggregate_by_source_target(error_rows),
+            warn_lines=aggregate_by_source_target(warn_rows),
+            hubitat_emitters=hubitat_emitters,
+            new_sig_counts=new_sig_counts,
+            new_sig_hits=new_sig_hits,
+            auth_failures=auth_failures,
+            ufw_blocks=ufw_blocks,
+            ufw_distinct_srcs=ufw_distinct_srcs,
+            caddy_auth_errors=caddy_auth_errors,
+        )
+        write_atomic(TEXTFILE_PATH, prom)
+        return 0
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+        print(f"log-stats collection failed: {exc}", file=sys.stderr)
+        prom = render_prometheus_metrics(
+            ok=False,
+            timestamp=time.time(),
+            total_lines={},
+            error_lines={},
+            warn_lines={},
+            hubitat_emitters=[],
+            new_sig_counts={},
+            new_sig_hits={},
+        )
+        write_atomic(TEXTFILE_PATH, prom)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

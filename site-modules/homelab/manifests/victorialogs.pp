@@ -32,6 +32,10 @@ class homelab::victorialogs (
   Integer[1, 65535] $syslog_internal_port      = 15140,
   Boolean $enable_hubitat_logs                 = false,
   Hash[String[1], Hash] $hubitat_instances     = {},
+  Boolean $enable_anomaly_stats                = true,
+  String[1] $anomaly_stats_interval            = '5min',
+  Integer[1] $anomaly_emitter_floor            = 300,
+  Integer[1] $anomaly_signature_min_hits       = 3,
   Array[String[1]] $allowed_cidrs              = [],
 ) {
   $arch            = $facts['os']['architecture']
@@ -45,6 +49,9 @@ class homelab::victorialogs (
   $hubitat_shipper = '/usr/local/sbin/hubitat2logs'
   $hubitat_cfg     = '/etc/homelab/hubitat-logs.json'
   $syslog_relay    = '/usr/local/sbin/homelab-syslog-relay'
+  $log_stats_bin   = '/usr/local/sbin/homelab-log-stats'
+  $textfile_dir    = '/var/lib/prometheus/node-exporter'
+  $log_stats_prom  = "${textfile_dir}/victorialogs_stats.prom"
   $ingest_url      = "http://127.0.0.1:${port}"
   $syslog_relay_active = $enable_syslog_udp and $enable_syslog_filter
   $syslog_udp_addr = $enable_syslog_udp ? {
@@ -461,7 +468,58 @@ class homelab::victorialogs (
         enable => false,
       }
     }
+
+    # -------------------------------------------------------------------------
+    # 5. Periodic VictoriaLogs anomaly & volume stats -> node_exporter textfile
+    # -------------------------------------------------------------------------
+    if $enable_anomaly_stats {
+      file { $log_stats_bin:
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0755',
+        content => epp('homelab/log-stats.py.epp', {
+          'query_url'          => $ingest_url,
+          'textfile_path'      => $log_stats_prom,
+          'emitter_floor'      => $anomaly_emitter_floor,
+          'signature_min_hits' => $anomaly_signature_min_hits,
+        }),
+      }
+
+      homelab::job { 'log-stats':
+        enabled               => true,
+        unit_name             => 'homelab-log-stats',
+        description           => 'Export VictoriaLogs rolling volume, error bursts, and new error signatures',
+        managed_by            => 'homelab::victorialogs',
+        source                => { 'type' => 'local', 'path' => $log_stats_bin },
+        interval              => $anomaly_stats_interval,
+        on_boot_sec           => '3min',
+        randomized_delay_sec  => '30s',
+        timeout_sec           => 120,
+        protect_home          => true,
+        protect_system_strict => true,
+        read_write_paths      => [$textfile_dir],
+        after_units           => ['victorialogs.service', 'prometheus-node-exporter.service'],
+        wants_units           => ['victorialogs.service'],
+        extra_require         => [
+          File[$log_stats_bin],
+          Service['victorialogs'],
+        ],
+      }
+    } else {
+      homelab::job { 'log-stats':
+        enabled    => false,
+        unit_name  => 'homelab-log-stats',
+        managed_by => 'homelab::victorialogs',
+      }
+    }
   } else {
+    homelab::job { 'log-stats':
+      enabled    => false,
+      unit_name  => 'homelab-log-stats',
+      managed_by => 'homelab::victorialogs',
+    }
+
     service { [
       'victorialogs',
       'victorialogs-update.timer',

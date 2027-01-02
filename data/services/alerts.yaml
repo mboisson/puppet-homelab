@@ -423,3 +423,92 @@ homelab::grafana::alert_groups:
         severity: 'warning'
         summary: 'Reolink camera offline ({{ $labels.target }} / {{ $labels.name }})'
         description: 'Camera channel {{ $labels.channel }} ({{ $labels.name }}) on {{ $labels.target }} has been offline for 10+ minutes.'
+
+  homelab-logs:
+    interval: '5m'
+    enabled: true
+    requires_feature: 'victorialogs_anomaly'
+    rules:
+      homelab_log_volume_spike:
+        enabled: true
+        title: 'HomelabLogVolumeSpike'
+        expr: '(homelab_log_lines_1h > 500) / (avg_over_time(homelab_log_lines_1h[7d] offset 2h) > 0)'
+        op: 'gt'
+        threshold: 3
+        window: 900
+        for: '15m'
+        severity: 'warning'
+        summary: 'Log volume spike in {{ $labels.source }}/{{ $labels.target }} (>3x 7d baseline)'
+        description: 'Rolling 1-hour log volume for {{ $labels.source }}/{{ $labels.target }} exceeded 500 lines/h and 3x its 7-day average for 15+ minutes. Inspect in VictoriaLogs ({{ $labels.source }} / {{ $labels.target }}).'
+
+      homelab_log_error_burst:
+        enabled: true
+        title: 'HomelabLogErrorBurst'
+        expr: '(homelab_log_errors_1h > 20) - clamp_min((avg_over_time(homelab_log_errors_1h[7d] offset 2h) or (homelab_log_errors_1h * 0)) * 3, 20)'
+        op: 'gt'
+        threshold: 0
+        window: 900
+        for: '10m'
+        severity: 'warning'
+        summary: 'Error log burst in {{ $labels.source }}/{{ $labels.target }}'
+        description: 'Rolling 1-hour error count for {{ $labels.source }}/{{ $labels.target }} exceeded 20 errors/h and 3x its 7-day baseline for 10+ minutes.'
+
+      homelab_hubitat_emitter_runaway:
+        enabled: true
+        title: 'HomelabHubitatEmitterRunaway'
+        expr: 'homelab_hubitat_emitter_lines_1h'
+        op: 'gt'
+        threshold: 1000
+        window: 900
+        for: '15m'
+        severity: 'warning'
+        summary: 'Noisy Hubitat emitter: {{ $labels.app_name }} ({{ $labels.hub }})'
+        description: 'Hubitat entity {{ $labels.app_name }} (id {{ $labels.entity_id }}, hub {{ $labels.hub }}) emitted more than 1,000 log lines/h for 15+ minutes. Consider disabling descriptionText logging on the device.'
+
+      homelab_log_new_error_signature:
+        enabled: true
+        title: 'HomelabLogNewErrorSignature'
+        expr: 'homelab_log_new_error_signatures_1h'
+        op: 'gt'
+        threshold: 0
+        window: 900
+        for: '10m'
+        severity: 'warning'
+        summary: 'New recurring error signature in {{ $labels.source }}/{{ $labels.target }}'
+        description: 'Detected one or more recurring error patterns in the last hour absent from the prior 24h for {{ $labels.source }}/{{ $labels.target }}. Inspect samples with: journalctl -u homelab-log-stats -n 50'
+
+      homelab_auth_failure_burst:
+        enabled: true
+        title: 'HomelabAuthFailureBurst'
+        expr: 'homelab_auth_failures_1h'
+        op: 'gt'
+        threshold: 10
+        window: 900
+        for: '5m'
+        severity: 'warning'
+        summary: 'Authentication failures spike on {{ $labels.service }} (>10/h)'
+        description: 'More than 10 failed login/auth attempts were logged in the last hour for {{ $labels.service }}. Inspect VictoriaLogs for ssh.service or router syslog.'
+
+      homelab_ufw_block_spike:
+        enabled: true
+        title: 'HomelabUfwBlockSpike'
+        expr: 'homelab_ufw_blocks_1h'
+        op: 'gt'
+        threshold: 30
+        window: 900
+        for: '10m'
+        severity: 'warning'
+        summary: 'Elevated non-multicast UFW blocked packets (>30/h)'
+        description: 'More than 30 non-multicast [UFW BLOCK] packets (excluding ff02::/SSDP/mDNS) were logged in the last hour. Check homelab_ufw_block_distinct_srcs_1h and VictoriaLogs kernel logs.'
+
+      homelab_caddy_auth_error_burst:
+        enabled: true
+        title: 'HomelabCaddyAuthErrorBurst'
+        expr: 'homelab_caddy_auth_errors_1h'
+        op: 'gt'
+        threshold: 30
+        window: 900
+        for: '10m'
+        severity: 'warning'
+        summary: 'Elevated HTTP 401/403/429 responses in Caddy (>30/h)'
+        description: 'Caddy logged more than 30 HTTP 401/403/429 responses in the last hour, which may indicate scanning or misconfigured clients.'
