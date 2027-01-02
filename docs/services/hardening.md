@@ -15,7 +15,7 @@ Hardens Ubuntu Server LTS by purging `snapd` and unneeded packages, blacklisting
 - **`homelab::hardening::trusted_vpn_cidrs`:** Additional fully trusted VPN client CIDRs (e.g., personal IPSec or WireGuard pools) granted the same LAN-equivalent access through UFW (rate-limited SSH + full LAN allow), `DOCKER-USER`, and Caddy local vhosts.
 - **`homelab::hardening::ssh_password_auth` / `ssh_port`:** Enforces key-only SSH once `homelab::admin_users` defines at least one SSH key.
 - **`homelab::hardening::enable_ssh_login_alerts` / `ssh_login_alert_ignore_ips`:** Sends Alertmanager/SMTP alerts on SSH logins except from trusted workstation IPs.
-- **`homelab::hardening::enable_unattended_upgrades`:** Automatically installs Ubuntu and third-party APT security patches without surprise reboots.
+- **`homelab::hardening::enable_unattended_upgrades`:** Automatically installs Ubuntu and third-party APT security patches without surprise reboots, and overrides `apt-daily.timer` via `/etc/systemd/system/apt-daily.timer.d/homelab.conf` (`05:00` + `30min` jitter) so package lists refresh before `apt-daily-upgrade.timer` (`06:00–07:00`) and `homelab-update-check.timer` (`08:00–08:10`).
 
 ### Example Site Override
 

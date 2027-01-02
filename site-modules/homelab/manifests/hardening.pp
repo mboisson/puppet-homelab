@@ -435,7 +435,42 @@ class homelab::hardening (
         require => Package['unattended-upgrades'],
       }
 
-      service { ['apt-daily.timer', 'apt-daily-upgrade.timer']:
+      homelab::systemd_reload { 'hardening': }
+
+      file { '/etc/systemd/system/apt-daily.timer.d':
+        ensure => directory,
+        owner  => 'root',
+        group  => 'root',
+        mode   => '0755',
+      }
+
+      file { '/etc/systemd/system/apt-daily.timer.d/homelab.conf':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0644',
+        content => "# Managed by Puppet (homelab::hardening)\n# Refresh APT package lists before apt-daily-upgrade.timer (06:00-07:00) and\n# homelab-update-check.timer (08:00-08:10) instead of Ubuntu's 12h random window.\n[Timer]\nOnCalendar=\nOnCalendar=*-*-* 05:00\nRandomizedDelaySec=30min\n",
+        require => [
+          Package['unattended-upgrades'],
+          File['/etc/systemd/system/apt-daily.timer.d'],
+        ],
+        notify  => [
+          Homelab::Systemd_reload['hardening'],
+          Service['apt-daily.timer'],
+        ],
+      }
+
+      service { 'apt-daily.timer':
+        ensure  => running,
+        enable  => true,
+        require => [
+          Package['unattended-upgrades'],
+          File['/etc/systemd/system/apt-daily.timer.d/homelab.conf'],
+          Homelab::Systemd_reload['hardening'],
+        ],
+      }
+
+      service { 'apt-daily-upgrade.timer':
         ensure  => running,
         enable  => true,
         require => Package['unattended-upgrades'],
