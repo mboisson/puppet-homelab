@@ -178,15 +178,21 @@ def parse_responses(name: str, dev_info: dict, hdd_list: list, channels: list) -
         ch_id = ch.get("channel")
         if ch_id is None:
             continue
-        ch_name = str(ch.get("name") or f"channel_{ch_id}")
+        raw_name = str(ch.get("name") or "").strip()
+        model = str(ch.get("typeInfo") or "").strip()
+        firmware = str(ch.get("firmVer") or "").strip()
         online = 1 if int(ch.get("online", 0)) == 1 else 0
+        # Skip empty/unpaired NVR or Home Hub channel slots.
+        if not raw_name and not model and online == 0:
+            continue
+        ch_name = raw_name or f"channel_{ch_id}"
         result["channels"].append(
             {
                 "channel": str(ch_id),
                 "name": ch_name,
                 "online": online,
-                "model": str(ch.get("typeInfo") or ""),
-                "firmware": str(ch.get("firmVer") or ""),
+                "model": model,
+                "firmware": firmware,
             }
         )
 
