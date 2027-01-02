@@ -465,9 +465,14 @@ known_metric_prefixes = (
     "isp_speedtest_", "homelab_container_", "homelab_nvme_", "homelab_disk_",
     "homelab_ata_", "homelab_backup_", "homelab_puppet_sync_", "homelab_router_",
     "homelab_hubitat_diag_", "homelab_reolink_",
+    "homelab_log_", "homelab_hubitat_emitter_", "homelab_auth_failures_",
+    "homelab_ufw_block", "homelab_caddy_auth_errors_",
     "lan_devices_",
 )
-promql_funcs = {"max", "min", "sum", "avg", "abs", "rate", "increase", "time", "by", "without"}
+promql_funcs = {
+    "max", "min", "sum", "avg", "abs", "rate", "increase", "time", "by", "without",
+    "avg_over_time", "clamp_min", "changes", "offset", "or", "and", "unless",
+}
 rule_count = 0
 for grp in rules_doc.get("groups") or []:
     for rule in grp.get("rules") or []:
